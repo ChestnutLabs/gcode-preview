@@ -30,6 +30,23 @@ const png = await canvas.convertToBlob({ type: 'image/png' }); // caller extract
 `createWorker` for the slim/custom worker, else the batteries default) **or a pre-parsed
 `ToolpathIR`** (no worker; AnyBridge can render straight from an IR it already holds).
 
+### Hosts without a worker URL (in-thread parse)
+
+When the host can't start our parse worker (its bundler doesn't emit `worker.js`, or there is no
+`Worker`), pass the in-thread stand-in. The parse runs on the calling thread with the full batteries set,
+so `.gcode.3mf` (with `parseOptions.plate`) and `.bgcode` still render, with the same limits, metadata and
+error codes as the worker:
+
+```ts
+import { renderStill } from '@chestnutlabs/gcode-preview-core';
+import { createInThreadWorker } from '@chestnutlabs/gcode-parser/in-thread';
+
+await renderStill(bytes, { canvas, createWorker: createInThreadWorker, parseOptions: { plate: 0 } });
+```
+
+The bytes are not transferred, so `bytes` is still readable afterwards. Use this in a sidecar or a
+hidden window, not on an interactive page's main thread.
+
 ## Options (all neutral — the surface AnyBridge's `RenderSpec` translates onto)
 
 | Option | Meaning |
