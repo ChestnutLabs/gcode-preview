@@ -86,6 +86,13 @@ describe('<GcodePreview> (vue) sweep: construction options', () => {
     m.unmount();
   });
 
+  it('a null colorMode at mount is the unset default: no throw, option undefined, nothing applied', async () => {
+    const m = await mount({ colorMode: null });
+    expect(created[0].options.renderer).toMatchObject({ colorMode: undefined });
+    expect(log.filter((l) => l.startsWith('setColorMode'))).toEqual([]);
+    m.unmount();
+  });
+
   it('rendererOptions pass through and, being spread last, win over the named construction options (mode)', async () => {
     const m = await mount({ renderer: '3d', rendererOptions: { mode: '2d', chunksPerTick: 3 } });
     expect(created[0].options.renderer).toMatchObject({ mode: '2d', chunksPerTick: 3 });

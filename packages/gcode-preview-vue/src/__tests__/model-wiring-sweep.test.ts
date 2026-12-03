@@ -67,7 +67,7 @@ afterEach(() => {
 });
 
 describe('<ModelViewer> (vue) sweep', () => {
-  it('source, renderScope and buildVolume cleared to undefined apply nothing (only null clears)', async () => {
+  it('source, renderScope and buildVolume cleared to undefined, and source cleared to null, apply nothing', async () => {
     const m = await mount({
       source: { kind: 'stl', bytes: new Uint8Array(2) },
       renderScope: { plateId: 1 },
@@ -97,12 +97,12 @@ describe('<ModelViewer> (vue) sweep', () => {
 });
 
 describe('useModelViewer (vue) sweep: handle identity, state and scope', () => {
-  it('setSource, controls, raw and onEvent are the controller own members, not copies', () => {
+  it('controls, raw and onEvent are the controller own members, not copies', () => {
     const scope = effectScope();
     const handle = scope.run(() =>
       useModelViewer({ createRenderer: MODEL_STUB_GL, createControls: MODEL_STUB_CONTROLS })
     )!;
-    const c = controllers[0] as unknown as { controls: { setSource: unknown } };
+    const c = controllers[0] as unknown as { controls: unknown };
     expect(handle.controls).toBe(c.controls);
     expect(handle.raw).toBe(controllers[0].raw);
     expect(handle.onEvent).toBe(controllers[0].onEvent);
@@ -116,7 +116,7 @@ describe('useModelViewer (vue) sweep: handle identity, state and scope', () => {
     )!;
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const st = handle.state as unknown as Record<string, unknown>;
-    const key = Object.keys(st)[0]!;
+    const key = 'loading';
     const before = st[key];
     st[key] = 'hacked';
     expect(st[key]).toBe(before);

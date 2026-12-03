@@ -129,7 +129,7 @@ export const ModelViewer = defineComponent({
     watch(
       () => props.source,
       (source) => {
-        if (source !== null && source !== undefined) void viewer.controls.setSource(source);
+        if (source !== null) void viewer.controls.setSource(source);
       },
       { immediate: true }
     );

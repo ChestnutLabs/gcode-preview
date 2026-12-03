@@ -164,7 +164,7 @@ export const GcodePreview = defineComponent({
         frameContent: props.frameContent,
         interactionQuality: props.interactionQuality,
         theme: props.theme,
-        colorMode: props.colorMode,
+        colorMode: props.colorMode ?? undefined,
         tube: props.tube,
         adjacentLayers: props.adjacentLayers,
         ...props.rendererOptions
