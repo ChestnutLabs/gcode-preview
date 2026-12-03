@@ -229,6 +229,9 @@ describe('helpers', () => {
 
   it('findRoot is null outside a worktree and samePath ignores case only on Windows', () => {
     expect(findRoot(root, () => ({ status: 128, stdout: '' }))).toBeNull();
+    // A failed git is no root even if it printed something.
+    expect(findRoot(root, () => ({ status: 128, stdout: `${root}\n` }))).toBeNull();
+    expect(findRoot(root, () => ({ status: 0, stdout: `${root}\n` }))).toBe(path.resolve(root));
     expect(findRoot(root, () => ({ status: 0, stdout: '\n' }))).toBeNull();
     expect(samePath('C:/A/b', 'c:\\a\\B', 'win32')).toBe(true);
     expect(samePath('/a/b', '/A/b', 'linux')).toBe(false);
