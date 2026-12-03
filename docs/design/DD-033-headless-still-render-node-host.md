@@ -1,7 +1,8 @@
 # DD-033 — Headless still-render host for Node (`@chestnutlabs/gcode-preview-headless`)
 
 **Status:** Draft. It needs owner sign-off before any code: it proposes a new published package and a new
-attack surface.
+attack surface. **Q1 and Q4 are decided** (AnyBridge Lead, 2026-12-03, relayed by the gcode-preview lead).
+**Q2 and Q3 are open with the owner.**
 **Authors/Owners:** Claude Code (builder G1), for the gcode-preview lead. Owner: Nathaniel Chestnut.
 **Date:** 2026-12-03 · **Last revised:** 2026-12-03
 **Owning issue:** [#612](https://github.com/ChestnutLabs/gcode-preview/issues/612) part (d), from AnyBridge
@@ -15,12 +16,12 @@ encoded output, packaged geometry worker), [SECURITY-REVIEW-DD-033](SECURITY-REV
 
 ## 0. Decision summary (for the owner)
 
-| # | Question | Recommendation |
-|---|---|---|
-| Q1 | Ship a package, or a recipe only? | **Ship a package**, `@chestnutlabs/gcode-preview-headless`, as the 15th lockstep package |
-| Q2 | How does it drive the browser? | **Bring-your-own page** (a structural `PageLike`), plus a launcher for `playwright-core` declared as an **optional peer**. This needs an owner-approved change to the no-runtime-deps gate. |
-| Q3 | Chromium sandbox policy | **Sandbox on by default.** Starting without it needs an explicit, logged `unsafeNoSandbox: true`. |
-| Q4 | CI | **One new required job** that installs Chromium and runs the host end to end. It also closes the DD-008 §4.8 CI check that never landed. |
+| # | Question | State | Recommendation / decision |
+|---|---|---|---|
+| Q1 | Ship a package, or a recipe only? | **Decided (conditional)** | **Ship a package**, `@chestnutlabs/gcode-preview-headless`, as the 15th lockstep package, **on condition that AnyBridge migrates its sidecar onto it** and deletes `browserLifecycle.mjs` and its own launch args. The one-step-further is adopted: the example sidecar has AnyBridge's shape. |
+| Q2 | How does it drive the browser? | Open (owner) | **Bring-your-own page** (a structural `PageLike`), plus a launcher for `playwright-core` declared as an **optional peer**. This needs an owner-approved change to the no-runtime-deps gate. AnyBridge: costs them nothing new. |
+| Q3 | Chromium sandbox policy | Open (owner) | **Sandbox on by default.** Starting without it needs an explicit, logged `unsafeNoSandbox: true`. AnyBridge agrees with this default and will keep the explicit opt-out until its probe passes. |
+| Q4 | CI | **Decided** | **One new required job**, pinned to the same Playwright image digest AnyBridge uses (`mcr.microsoft.com/playwright:v1.65.2-noble`), that runs the host end to end. It also closes the DD-008 §4.8 CI check that never landed. |
 
 Each question is worked through in §12 in the decision format (details, options, recommendation, one step
 further, assessment).
@@ -140,8 +141,8 @@ await renderer.close();
   (§7). It is never navigated to a URL, so there is no file:// and no loopback server.
 - Input bytes are sent in bounded chunks (base64 over `evaluate`); the encoded image comes back the same way.
   The chunk size gets measured in Phase 1 against the CDP message limit: UNVERIFIED today.
-- Bundle size impact: three plus our packages, roughly 1–1.5 MB minified (an estimate; measured in Phase 1). It
-  ships once inside this package, and the browser-side packages don't grow.
+- Bundle size impact: three plus our packages, not yet measured (Phase 1). It ships once inside this package,
+  and the browser-side packages don't grow.
 
 ## 5. Lifecycle
 
@@ -187,7 +188,10 @@ review must be signed off before the package publishes. The defaults:
     a seccomp profile), launch fails with a fix hint.
   - `unsafeNoSandbox: true` is the only way around this. It logs a warning on every launch and is reported in
     `renderer.environment`.
-  - Q3 decides this. It is a change for AnyBridge, which runs `--no-sandbox` today.
+  - Q3 decides this. It is a change for AnyBridge, which runs `--no-sandbox` today (`server.mjs:122-128`: `--use-gl=angle
+    --use-angle=swiftshader --enable-unsafe-swiftshader --no-sandbox`) as `USER 10001:10001` under Docker's
+    default profile (no `cap_add`, seccomp profile, userns or privileged). Whether the sandbox starts there is
+    UNVERIFIED; AnyBridge's probe (§14 Phase 1) settles it.
 - **No network.**
   - The page has a CSP of `default-src 'none'`, with inline script only for our own bundle and `blob:` workers.
     `connect-src`, `img-src` and similar get nothing beyond `data:`/`blob:`.
@@ -211,11 +215,14 @@ review must be signed off before the package publishes. The defaults:
 
 ## 8. Performance
 
-- There is no new rendering cost: the page runs the same `renderStill` path. The new overheads are measured in
-  Phase 1 against AnyBridge's current numbers before any default is fixed:
+- There is no new rendering cost: the page runs the same `renderStill` path. The new overheads have **no
+  measurement today**, on either side: AnyBridge has none for its own page-per-render. So this DD puts no number
+  on them. They are measured in Phase 1, before any default is fixed:
   - page creation;
-  - bundle evaluation per page (about 1–1.5 MB of JS per render — the main cost of page-per-render);
+  - bundle evaluation per page (likely the main cost of page-per-render);
   - base64 transfer, both ways.
+- The measurement is **AnyBridge's probe on their box**: sandbox on (pass/fail), and N warm renders reporting the
+  median and p95. Our spike reproduces the same probe in the browser CI image.
 - If bundle evaluation dominates, Phase 2 can reuse a **warm pool of pre-loaded pages**, each used for exactly
   one render and then discarded. That keeps the isolation property while hiding the load cost. It is not in v1
   unless the measurement asks for it.
@@ -278,6 +285,14 @@ documentation (`tools/example-headless/`): a 50-line HTTP wrapper.
 **Assessment: adopt now.** It is the browser CI job's harness anyway (§9), so it costs almost nothing extra
 and shows integrators the intended shape.
 
+**Decision (2026-12-03, AnyBridge Lead): (b), with the one step further adopted. Conditional:**
+- **The condition.** The package ships only if AnyBridge migrates its thumbnail sidecar onto it, deleting
+  `browserLifecycle.mjs` and its own Chromium launch args. A package with no consumer is not worth a 15th lockstep
+  slot.
+- **The one step further, as adopted.** The example sidecar (`tools/example-headless/`) has **AnyBridge's
+  shape**: one browser, one page per render, and a dead browser dropped and relaunched. That makes their
+  migration mechanical: swap their lifecycle for the package's and keep their HTTP contract.
+
 ### Q2. How does the package drive the browser?
 
 **Details** (npm registry, 2026-12-03):
@@ -318,13 +333,19 @@ exception can't spread to other packages.
 **Assessment: adopt now.** It is a few lines in the gate plus a test, and it keeps the "no surprise runtime
 deps" guarantee checkable.
 
+**AnyBridge input (2026-12-03):** (b) costs them nothing new, since their sidecar already ships Playwright.
+**Still open with the owner** (it changes the no-runtime-deps gate).
+
 ### Q3. Chromium sandbox policy
 
-**Details.** AnyBridge passes `--no-sandbox` (`server.mjs:126`) and runs as uid 10001 in the Playwright image.
-Without the sandbox, a renderer or GPU-process exploit (a WebGL, ANGLE or SwiftShader bug reached by
-attacker-shaped geometry) runs with the sidecar user's full rights. Whether Chromium's sandbox works in their
-container without extra privileges (unprivileged user namespaces, or a seccomp profile) is **UNVERIFIED** for
-their deployment.
+**Details.**
+- AnyBridge launches with `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --no-sandbox`
+  (`server.mjs:122-128`). It runs as `USER 10001:10001` in the Playwright image, under Docker's default
+  profile: no `cap_add`, no seccomp profile, no userns, not privileged.
+- Without the sandbox, a renderer or GPU-process exploit (a WebGL, ANGLE or SwiftShader bug reached by
+  attacker-shaped geometry) runs with the sidecar user's full rights.
+- Whether Chromium's sandbox starts in that container is **UNVERIFIED**. AnyBridge's probe (sandbox on,
+  pass/fail; §14 Phase 1) is how it gets verified.
 
 **Options.**
 - (a) **Sandbox required by default.** Launch fails with a fix hint, and `unsafeNoSandbox: true` opts out, logged
@@ -342,17 +363,19 @@ rather than research.
 **Assessment: follow-up (Phase 3).** It is valuable for AnyBridge's migration but not needed to land the
 package; the explicit opt-out covers them meanwhile.
 
+**AnyBridge input (2026-12-03):** they agree sandbox-on is the right library default. They will run with an
+explicit, logged `unsafeNoSandbox` until their probe passes. **Still open with the owner.**
+
 ### Q4. CI cost
 
 **Details.**
 - No workflow installs a browser today (`run-tests.yml`, `docs-*.yml`, `fuzz-containers.yml`, the release
   workflows). The DD-008 §4.8 "headless-Chromium CI check" was never added to CI.
 - The repo is public, so GitHub-hosted runners are free.
-- A Chromium install is about 170 MB and 1–2 minutes (an estimate; measured in Phase 1).
+- The job's duration is not measured yet (Phase 1).
 
 **Options.**
-- (a) **One new required job**: install Chromium and run the host's end-to-end and hostile-corpus tests,
-  about 5 minutes.
+- (a) **One new required job**: run the host's end-to-end and hostile-corpus tests in a real Chromium.
 - (b) A non-required or nightly job only. Then sandbox, network-block and timeout regressions could merge.
 - (c) No browser in CI, with unit tests against fakes only. The security checklist then has no CI evidence.
 
@@ -364,6 +387,11 @@ hostile files refused) needs a real browser, and it must gate merges.
 
 **Assessment: adopt now.** Same job, same browser, one more test file.
 
+**Decision (2026-12-03, AnyBridge Lead): (a), with the one step further.** The job runs in the **same Playwright
+image AnyBridge pins**, `mcr.microsoft.com/playwright:v1.65.2-noble`, by the same digest, so the two repos test
+against one browser build and can't drift. The full digest is copied from AnyBridge's pin when the job is
+written, never typed from memory, and both repos bump it together.
+
 ## 13. Risks
 
 - **Browser exploit through WebGL** (the main risk). Mitigated by the sandbox default, patch-currency reporting,
@@ -372,7 +400,10 @@ hostile files refused) needs a real browser, and it must gate merges.
   before a package's first publish is **UNVERIFIED**. If it doesn't, the first publish needs a one-time
   bootstrap (owner-run). This is owner-gated and goes on the release checklist before the first release that
   carries the package.
-- **Page-per-render cost**: measured in Phase 1 (§8), with a warm one-shot page pool as the fallback.
+- **Page-per-render cost**: unmeasured on both sides today. AnyBridge's probe measures it in Phase 1 (§8), with a
+  warm one-shot page pool as the fallback.
+- **AnyBridge does not migrate** (Q1's condition fails): then the package does not ship, and this DD falls back to
+  the recipe-only option.
 - **CDP message size and base64 overhead on large inputs**: measured in Phase 1; chunking already planned.
 - **Optional peer version drift**: `launchChromium` declares a tested `playwright-core` range, and the browser
   job pins one version.
@@ -386,6 +417,8 @@ hostile files refused) needs a real browser, and it must gate merges.
    - `PageLike` lifecycle;
    - the measurements in §8, §4.4 and §13;
    - sandbox feasibility in the Playwright image.
+   - **AnyBridge's probe on their box** verifies the two facts this DD can't: sandbox on (pass/fail) in their
+     container, and N warm renders (median and p95). Our spike runs the same probe in the pinned CI image.
    Report back before committing to defaults.
 2. **Package v1:**
    - `createStillRenderer`, `launchChromium`, `budgetFromCgroup`;
@@ -398,7 +431,7 @@ hostile files refused) needs a real browser, and it must gate merges.
 3. **Follow-ups:**
    - the sandbox container recipe (Q3's one step further);
    - a warm page pool, if Phase 1 asks for one;
-   - the AnyBridge migration (theirs).
+   - the AnyBridge migration (theirs; Q1's condition: it deletes `browserLifecycle.mjs` and their launch args).
 
 ## 15. Acceptance criteria
 
@@ -417,3 +450,4 @@ hostile files refused) needs a real browser, and it must gate merges.
 | Date | Change | By |
 |---|---|---|
 | 2026-12-03 | First draft for owner review (#612 part d) | G1 (Claude Code) |
+| 2026-12-03 | AnyBridge Lead answers: Q1 decided (package, conditional on AnyBridge migrating; example sidecar in their shape); Q4 decided (one required job on AnyBridge's pinned Playwright image digest); Q2 and Q3 AnyBridge input recorded, still open with the owner; sandbox in their container and per-page cost stay unmeasured, with AnyBridge's probe as the verification; unmeasured estimates removed | G1 (Claude Code) |
