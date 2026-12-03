@@ -24,8 +24,8 @@ async function connected(): Promise<GcodePreviewElement> {
 }
 
 const controlsOf = (el: GcodePreviewElement) =>
-  (el as unknown as { controller: { controls: { setTheme(v: unknown): void; setColorMode(v: unknown): void } } }).controller
-    .controls;
+  (el as unknown as { controller: { controls: { setTheme(v: unknown): void; setColorMode(v: unknown): void } } })
+    .controller.controls;
 
 describe('<gcode-preview> null set before connect', () => {
   it('a null colorMode / theme property connects and loads without throwing', async () => {
