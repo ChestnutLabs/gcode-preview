@@ -1,0 +1,52 @@
+/**
+ * `@chestnutlabs/gcode-renderer-three/inline-worker`: a geometry-pool worker factory that needs no bundler
+ * support for `new URL('./geometry-worker.js', import.meta.url)`.
+ *
+ * {@link createBrowserGeometryWorker} (the default in a browser) points a Worker at a sibling file, which only
+ * Vite and webpack 5 emit; esbuild, plain Rollup and most hand-rolled pipelines leave the URL unresolved and the
+ * worker 404s. This factory instead builds the worker from a bundled source string (about 5 KB: the geometry
+ * kernel has no `three` and no other dependency), so it works in any bundler, or none.
+ *
+ * CSP: the worker is a `blob:` URL, so a page that sets `worker-src` (or `child-src` / `script-src` as the
+ * fallback) must allow `blob:`. A page that blocks it makes {@link createInlineGeometryWorker} throw (or the
+ * worker fail to start); the renderer then builds the tubes serially, with a `pool→serial-tubes` disclosure.
+ *
+ * This is not the default and lives on its own subpath so the string stays out of every other bundle.
+ */
+import type { GeometryWorkerLike } from './geometry-pool.js';
+import { GEOMETRY_WORKER_SOURCE } from './geometry-worker-source.js';
+
+/**
+ * Create one geometry worker from the bundled source. Pass it as `createGeometryWorker` (to `renderStill`, or in
+ * a controller's `rendererOptions`). Each call makes its own Worker; `terminate()` also revokes the blob URL.
+ *
+ * @throws if `Worker`, `Blob` or `URL.createObjectURL` is missing (a non-browser host), or the browser refuses
+ *   the blob worker.
+ */
+export function createInlineGeometryWorker(): GeometryWorkerLike {
+  if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    throw new Error(
+      'createInlineGeometryWorker needs a browser-class host with Worker, Blob and URL.createObjectURL; ' +
+        'pass your own createGeometryWorker here.'
+    );
+  }
+  const url = URL.createObjectURL(new Blob([GEOMETRY_WORKER_SOURCE], { type: 'text/javascript' }));
+  let worker: Worker;
+  try {
+    worker = new Worker(url);
+  } catch (err) {
+    URL.revokeObjectURL(url);
+    throw new Error(
+      `createInlineGeometryWorker could not start a blob: worker (a CSP worker-src without blob: blocks it): ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+  }
+  const terminate = worker.terminate.bind(worker);
+  const handle = worker as unknown as GeometryWorkerLike;
+  handle.terminate = () => {
+    terminate();
+    URL.revokeObjectURL(url);
+  };
+  return handle;
+}

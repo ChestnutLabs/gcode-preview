@@ -130,6 +130,30 @@ from measurement.
 Most applications should consume this through [`@chestnutlabs/gcode-preview-core`](../gcode-preview-core/README.md)
 or a framework adapter, which own the parse→render lifecycle.
 
+## Parallel tube building without bundler worker support
+
+The geometry pool builds large tube meshes on a few background workers. By default the worker is a file next to
+the package, found with `new URL('./geometry-worker.js', import.meta.url)`. Vite and webpack 5 ship that file for
+you. esbuild, plain Rollup and many server-side bundlers do not, so the worker 404s and the build runs on the main
+thread instead.
+
+If your bundler can't ship it, pass the inline factory. It carries its worker as a small string (about 3.5 KB), so
+it works in any bundler, or none:
+
+```ts
+import { createInlineGeometryWorker } from '@chestnutlabs/gcode-renderer-three/inline-worker';
+
+new ToolpathRenderer({ createGeometryWorker: createInlineGeometryWorker /* … */ });
+// renderStill({ createGeometryWorker: createInlineGeometryWorker, … })
+// a controller: rendererOptions: { createGeometryWorker: createInlineGeometryWorker }
+```
+
+The worker is a `blob:` URL, so a page with a Content-Security-Policy needs `worker-src blob:` (or `blob:` in the
+`child-src` / `script-src` fallback). If the browser blocks it, `createInlineGeometryWorker` throws, and the
+renderer builds the tubes on the main thread and says so in its build disclosures (`pool→serial-tubes`). The
+output is the same either way. To ship the worker file yourself instead, the package also exports it as
+`@chestnutlabs/gcode-renderer-three/geometry-worker`.
+
 ## The three-free `/lite` entry
 
 `@chestnutlabs/gcode-renderer-three/lite` holds the pieces that never load three.js: `CaptureUnsupportedError`,
