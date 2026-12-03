@@ -96,7 +96,7 @@ A `renderer-unsupported` notice for an attribute set at mount fires inside `conn
 listener before `appendChild`; a listener added just after it misses the notice.
 
 A few event `detail`s are DOM-wrapped, an accepted custom-element idiom: `disclosure` detail is
-`{ text }`, `machine-geometry-discovered` is `{ machine }`, and `machine-geometry-mismatch` is
+`{ text, records }` (`records` holds the same notices as `{ code, params }`), `machine-geometry-discovered` is `{ machine }`, and `machine-geometry-mismatch` is
 `{ message }`.
 
 The underlying handle is also exposed as instance members (`state`, `controls`, `raw`, `onEvent`,

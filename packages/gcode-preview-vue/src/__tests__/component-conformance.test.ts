@@ -9,7 +9,7 @@ import {
   runComponentConformanceSuite,
   type MountedComponent
 } from '@chestnutlabs/gcode-preview-core/testing';
-import type { GcodePreviewControls } from '@chestnutlabs/gcode-preview-core';
+import type { DisclosureRecord, GcodePreviewControls } from '@chestnutlabs/gcode-preview-core';
 import { GcodePreview } from '../index';
 
 type ParseOptions = Parameters<NonNullable<MountedComponent['setParseOptions']>>[0];
@@ -59,7 +59,10 @@ runComponentConformanceSuite(
               },
               onReady: (e: { segments: number }) => cb.onReady(e.segments),
               onBuildComplete: (e: { segments: number }) => cb.onBuildComplete(e.segments),
-              onDisclosure: (text: string) => cb.onDisclosure(text),
+              onDisclosure: (text: string, records: readonly DisclosureRecord[]) => {
+                cb.onDisclosure(text);
+                cb.onDisclosures?.(records);
+              },
               onRendererUnsupported: (e: { feature: string; message: string }) =>
                 cb.onRendererUnsupported?.(e.feature, e.message),
               onError: (e: unknown) => cb.onError?.(e),

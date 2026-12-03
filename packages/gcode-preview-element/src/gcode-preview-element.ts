@@ -722,7 +722,11 @@ export class GcodePreviewElement extends HTMLElement {
         break;
       case 'buildComplete':
         emit('build-complete', { segments: e.segments, quality: e.quality });
-        emit('disclosure', { text: this.controller?.getState().disclosure ?? '' });
+        {
+          // #611: `records` is the same disclosure as structured `{ code, params }` records.
+          const s = this.controller?.getState();
+          emit('disclosure', { text: s?.disclosure ?? '', records: s?.disclosures ?? [] });
+        }
         break;
       case 'qualityFallback':
         emit('quality-fallback', { from: e.from, to: e.to, reason: e.reason });

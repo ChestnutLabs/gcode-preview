@@ -75,7 +75,7 @@ describe('state parity list (REQUIRED_STATE_KEYS)', () => {
     await controller.parse(new Uint8Array(1_000));
     await settle();
     expect(sorted(REQUIRED_STATE_KEYS)).toEqual(sorted(Object.keys(controller.getState())));
-    expect(REQUIRED_STATE_KEYS.length).toBe(15);
+    expect(REQUIRED_STATE_KEYS.length).toBe(16);
     await controller.dispose();
   });
 });

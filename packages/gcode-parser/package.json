@@ -35,6 +35,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./in-thread": {
+      "types": "./dist/in-thread.d.ts",
+      "import": "./dist/in-thread.js"
     }
   },
   "files": [
