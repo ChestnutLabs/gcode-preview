@@ -343,7 +343,7 @@ export const GcodePreview = defineComponent({
     watch(
       () => props.colorMode,
       (mode) => {
-        if (mode !== undefined) preview.controls.setColorMode(mode);
+        if (mode != null) preview.controls.setColorMode(mode);
       }
     );
     watch(
@@ -405,14 +405,14 @@ export const GcodePreview = defineComponent({
     watch(
       () => props.theme,
       (theme) => {
-        if (theme !== undefined) preview.controls.setTheme(theme);
+        if (theme != null) preview.controls.setTheme(theme);
       },
       { deep: true }
     );
     watch(
       () => props.buildVolume,
       (volume) => {
-        if (volume !== undefined) preview.controls.setBuildVolume(volume);
+        if (volume != null) preview.controls.setBuildVolume(volume);
       }
     );
     // Feature-role visibility (DD-031 G3): diff prev→next so we only toggle roles this prop owns,
