@@ -34,6 +34,12 @@ If the worker can't be created (for example, a strict Content Security Policy bl
 holds the original error (a `SecurityError`, say). The session stays usable: the next `parse()` tries to
 create the worker again.
 
+If the worker dies mid-parse, `parse()` rejects with `E_WORKER_CRASHED`. The message gives what the browser
+reported, or `worker crashed: the browser gave no detail`, and `error.cause` holds the browser's event.
+`BudgetExceededError` carries `code: 'E_LIMIT_BUFFER_BYTES'`, the same code a parse reports in
+`stopReason` when it stops on `maxBufferBytes`. `classifyError()` from `@chestnutlabs/toolpath-core` sorts
+every code into a category.
+
 ## Workers
 
 - **Batteries default (zero setup):** the session creates its own worker via the bundler-native

@@ -340,6 +340,7 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
               ready: (e) => cb.onReady(e.detail.segments),
               buildcomplete: (e) => cb.onBuildComplete(e.detail.segments),
               disclosure: (e) => cb.onDisclosure(e.detail),
+              disclosures: (e) => cb.onDisclosures?.(e.detail),
               rendererunsupported: (e) => cb.onRendererUnsupported?.(e.detail.feature, e.detail.message),
               error: (e) => cb.onError?.(e.detail),
               parseerror: (e) => cb.onParseError?.(e.detail)

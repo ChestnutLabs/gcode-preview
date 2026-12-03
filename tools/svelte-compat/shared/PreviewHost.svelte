@@ -20,6 +20,7 @@
   on:ready={forward('ready')}
   on:buildcomplete={forward('buildcomplete')}
   on:disclosure={forward('disclosure')}
+  on:disclosures={forward('disclosures')}
   on:rendererunsupported={forward('rendererunsupported')}
   on:error={forward('error')}
   on:parseerror={forward('parseerror')}

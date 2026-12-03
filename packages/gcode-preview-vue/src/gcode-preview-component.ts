@@ -24,7 +24,7 @@ import type {
   Theme,
   TubeOptions
 } from '@chestnutlabs/gcode-renderer-three';
-import type { Confidence, DialectMetadata, Warning } from '@chestnutlabs/toolpath-core';
+import type { Confidence, DialectMetadata, DisclosureRecord, Warning } from '@chestnutlabs/toolpath-core';
 import type { FeatureRoleValue, MachineGeometry, ProgressObservation } from '@chestnutlabs/toolpath-core';
 import type { WireParseOptions, WorkerLike } from '@chestnutlabs/gcode-parser';
 import {
@@ -144,7 +144,8 @@ export const GcodePreview = defineComponent({
     'machine-geometry-mismatch': (_message: string) => true,
     'machine-geometry-discovered': (_machine: MachineGeometry) => true,
     'progress-presentation-changed': (_e: { mode: string; reason?: string }) => true,
-    disclosure: (_text: string) => true,
+    /** The English disclosure text, then the same disclosure as structured `{ code, params }` records (#611). */
+    disclosure: (_text: string, _records: readonly DisclosureRecord[]) => true,
     /** #520: the renderer cannot honour a requested setting (e.g. a lens on the 2D renderer); once per request. */
     'renderer-unsupported': (_e: { feature: string; message: string }) => true,
     error: (_e: PreviewError) => true
@@ -212,7 +213,7 @@ export const GcodePreview = defineComponent({
           break;
         case 'buildComplete':
           emit('build-complete', { segments: e.segments, quality: e.quality });
-          emit('disclosure', preview.state.disclosure);
+          emit('disclosure', preview.state.disclosure, preview.state.disclosures);
           break;
         case 'qualityFallback':
           emit('quality-fallback', { from: e.from, to: e.to, reason: e.reason });

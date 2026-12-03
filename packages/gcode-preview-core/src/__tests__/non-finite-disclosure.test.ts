@@ -230,4 +230,36 @@ describe('3D: non-finite disclosure (#518)', () => {
     expect(c.getState().disclosure).toBe('');
     c.dispose();
   });
+
+  it('state.disclosures carries the same notices as records, in order (#611)', async () => {
+    const c = controller3D();
+    expect(JSON.stringify(c.getState().disclosures)).toBe('[]');
+    await c.parse(new Uint8Array(1_000));
+    await settle();
+    const r = c.raw.renderer() as unknown as { emit(e: unknown): void };
+    const emit = (extra: object): void =>
+      r.emit({
+        type: 'buildComplete',
+        segments: 9,
+        decimationApplied: 1,
+        travelHidden: false,
+        quality: 'lines',
+        ...extra
+      });
+
+    // Two notices in one string: two records, decimation first.
+    emit({ skippedNonFinite: 2, decimationApplied: 3, travelHidden: true });
+    expect(JSON.stringify(c.getState().disclosures)).toBe(
+      '[{"code":"decimated","params":{"every":3,"segments":9}},{"code":"non-finite-skipped","params":{"count":2}}]'
+    );
+    emit({ decimationApplied: 2 });
+    expect(JSON.stringify(c.getState().disclosures)).toBe('[{"code":"decimated","params":{"every":2,"segments":9}}]');
+    emit({ skippedNonFinite: 1 });
+    expect(JSON.stringify(c.getState().disclosures)).toBe('[{"code":"non-finite-skipped","params":{"count":1}}]');
+    // A renderer that omits the field, undecimated: no records, like the empty string.
+    emit({});
+    expect(JSON.stringify(c.getState().disclosures)).toBe('[]');
+    expect(c.getState().disclosure).toBe('');
+    c.dispose();
+  });
 });

@@ -64,6 +64,11 @@ If the parse worker can't be created (a strict Content Security Policy is the us
 `parse()` tries again. The event, `state.error` and the failed `parse()` outcome carry `{ code, message, cause }`,
 where `cause` is the browser's own error, so you can check `error.cause?.name === 'SecurityError'`.
 
+Every error carries a stable `code`. `classifyError(error)` sorts it into a category (`damaged`, `encrypted`,
+`too-large`, `fault` and so on) and says whether the file itself was refused; the
+[adapters guide](../../docs/manual/adapters.md#sorting-errors-with-classifyerror) has the table. `state.disclosures`
+holds the disclosure as `{ code, params }` records next to the `state.disclosure` text.
+
 If the 3D renderer fails, the controller fires an `error` event with code `E_RENDERER_LOAD` and a `reason`:
 
 - `'load'`: its code could not be downloaded (offline, or a stale deploy). Reload, or fall back to

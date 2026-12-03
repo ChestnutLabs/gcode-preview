@@ -153,6 +153,10 @@ describe('DD-028 renderer pool wiring', () => {
     expect(stats?.buildParallelism).toBe('main'); // degraded off the pool
     expect(stats?.geometryMode).toBe('tubes'); // TUBES preserved, NOT lines
     expect(stats?.disclosures.some((d) => /pool→serial-tubes/.test(d))).toBe(true);
+    // #611: the same disclosure as a record, in step with the strings.
+    expect(stats?.disclosureRecords.map((r) => r.code)).toEqual(['pool-serial-tubes']);
+    expect(typeof stats?.disclosureRecords[0].params.reason).toBe('string');
+    expect(stats?.disclosures).toEqual([`pool→serial-tubes: ${stats?.disclosureRecords[0].params.reason}`]);
     // Same scene as the serial build: identical mesh count + total tube vertices.
     expect(failed.chunkMeshes.length).toBe(serial.chunkMeshes.length);
     expect(failed.chunkMeshes.length).toBeGreaterThan(1);
@@ -175,6 +179,10 @@ describe('DD-028 renderer pool wiring', () => {
     expect(stats?.buildParallelism).toBe('main');
     expect(stats?.geometryMode).toBe('tubes');
     expect(stats?.disclosures.some((d) => /pool→serial-tubes/.test(d))).toBe(true);
+    // #611: the same disclosure as a record, in step with the strings.
+    expect(stats?.disclosureRecords.map((r) => r.code)).toEqual(['pool-serial-tubes']);
+    expect(typeof stats?.disclosureRecords[0].params.reason).toBe('string');
+    expect(stats?.disclosures).toEqual([`pool→serial-tubes: ${stats?.disclosureRecords[0].params.reason}`]);
     expect(tubeVertexTotal(failed)).toBe(tubeVertexTotal(serial));
 
     failed.dispose();

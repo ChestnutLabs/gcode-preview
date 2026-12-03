@@ -32,7 +32,12 @@ import type {
   Theme,
   TubeOptions
 } from '@chestnutlabs/gcode-renderer-three';
-import type { FeatureRoleValue, MachineGeometry, ProgressObservation } from '@chestnutlabs/toolpath-core';
+import type {
+  DisclosureRecord,
+  FeatureRoleValue,
+  MachineGeometry,
+  ProgressObservation
+} from '@chestnutlabs/toolpath-core';
 import type { WireParseOptions, WorkerLike } from '@chestnutlabs/gcode-parser';
 import {
   useGcodePreview,
@@ -146,7 +151,12 @@ export interface GcodePreviewProps {
   onMachineGeometryMismatch?: (message: string) => void;
   onMachineGeometryDiscovered?: (machine: MachineGeometry) => void;
   onProgressPresentationChanged?: (e: { mode: string; reason?: string }) => void;
-  onDisclosure?: (text: string) => void;
+  /**
+   * What the current build leaves out, after each build: the English `text` and the same disclosure as
+   * structured `records` (#611; `{ code, params }`, for writing your own sentence). Both empty when the
+   * build draws everything.
+   */
+  onDisclosure?: (text: string, records: readonly DisclosureRecord[]) => void;
   /**
    * #520: the renderer cannot honour a setting you asked for, e.g. a camera lens or pixel ratio on the 2D
    * renderer. Fires once per request (no dedupe), including for a non-default value set at mount.
@@ -242,7 +252,10 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
         case 'buildComplete':
           p.onBuildComplete?.({ segments: e.segments, quality: e.quality });
           // #430: the controller's live state, not `preview.state` (a render snapshot one commit behind).
-          p.onDisclosure?.(readLiveState(preview).disclosure);
+          {
+            const live = readLiveState(preview);
+            p.onDisclosure?.(live.disclosure, live.disclosures);
+          }
           break;
         case 'qualityFallback':
           p.onQualityFallback?.({ from: e.from, to: e.to, reason: e.reason });

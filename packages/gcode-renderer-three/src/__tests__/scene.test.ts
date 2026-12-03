@@ -7,6 +7,7 @@
  * incremental build, context-loss recovery, and disposal are all deterministic.
  */
 import { describe, expect, it, vi } from 'vitest';
+import type { RenderStats } from '../render-stats';
 import { Mesh, MeshBasicMaterial, MeshLambertMaterial, type LineLoop, type LineSegments } from 'three';
 import {
   FeatureRole,
@@ -890,6 +891,21 @@ describe('tubes quality mode (phase 4)', () => {
     expect(h.renderer.activeQuality).toBe('lines');
     const complete = h.events.find((e) => e.type === 'buildComplete');
     expect(complete && 'decimationApplied' in complete && complete.decimationApplied).toBe(1);
+    // #611: the fallback is a RenderStats record too, next to its string, and a rebuild resets both.
+    const stats = h.renderer.getRenderStats();
+    expect(stats?.disclosureRecords.map((r) => r.code)).toEqual(['tubes-lines']);
+    expect(stats?.disclosures).toEqual([`tubes→lines: ${stats?.disclosureRecords[0].params.reason}`]);
+    // A defensive copy: a consumer changing the snapshot it was handed must not rewrite the renderer's
+    // live records, which every later snapshot of this build is assembled from (getRenderStats returns
+    // the cached snapshot, so re-assemble it the way the renderer does on its next build-complete).
+    const reason = stats?.disclosureRecords[0].params.reason;
+    (stats!.disclosureRecords[0].params as Record<string, unknown>).reason = 'tampered';
+    stats!.disclosureRecords.push({ code: 'extra', params: {} });
+    const next = (h.renderer as unknown as { assembleRenderStats(): RenderStats }).assembleRenderStats();
+    expect(next.disclosureRecords).toEqual([{ code: 'tubes-lines', params: { reason } }]);
+    h.renderer.setQualityMode('full');
+    h.runTicks();
+    expect(h.renderer.getRenderStats()?.disclosureRecords).toEqual([]);
   });
 
   it("qualityMode 'fast' renders flat lines regardless of the requested tubes tier (DD-023 Phase B)", () => {
