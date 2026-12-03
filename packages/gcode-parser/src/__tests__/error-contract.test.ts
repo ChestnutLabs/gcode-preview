@@ -59,14 +59,30 @@ describe('worker crash message (#611)', () => {
     expect(e.message).toBe('worker crashed: error at w.js:9');
   });
 
-  it('an Error keeps its message; an empty Error falls back', async () => {
+  it('an Error keeps its message; an empty Error gives its name', async () => {
     expect((await crashWith(new Error('boom'))).message).toBe('worker crashed: boom');
-    expect((await crashWith(new Error(''))).message).toBe('worker crashed: the browser gave no detail');
+    expect((await crashWith(new RangeError(''))).message).toBe('worker crashed: RangeError');
   });
 
-  it('a string reason is used as is; null has no detail', async () => {
+  it('a string or an own toString() is used as is; the [object …] placeholder is not', async () => {
     expect((await crashWith('gone')).message).toBe('worker crashed: gone');
+    expect((await crashWith({ toString: () => 'custom' })).message).toBe('worker crashed: custom');
+    expect((await crashWith({ toString: () => '[object Thing]' })).message).toBe(
+      'worker crashed: the browser gave no detail'
+    );
+    expect((await crashWith('')).message).toBe('worker crashed: the browser gave no detail');
+  });
+
+  it('null, undefined and an unprintable value have no detail', async () => {
     expect((await crashWith(null)).message).toBe('worker crashed: the browser gave no detail');
+    expect((await crashWith(undefined)).message).toBe('worker crashed: the browser gave no detail');
+    expect((await crashWith(Object.create(null))).message).toBe('worker crashed: the browser gave no detail');
+    const throwing = {
+      toString: () => {
+        throw new Error('nope');
+      }
+    };
+    expect((await crashWith(throwing)).message).toBe('worker crashed: the browser gave no detail');
   });
 });
 

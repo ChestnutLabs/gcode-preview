@@ -83,7 +83,15 @@ function describeWorkerError(err: unknown): string {
     if (typeof message === 'string' && message !== '') return where !== '' ? `${message} (${where})` : message;
     if (where !== '') return `error at ${where}`;
   }
-  if (typeof err === 'string' && err !== '') return err;
+  // A string, or a value with its own toString(): its text. Never the `[object Event]` placeholder.
+  if (err !== null && err !== undefined) {
+    try {
+      const text = String(err);
+      if (text !== '' && !/^\[object [^\]]*\]$/.test(text)) return text;
+    } catch {
+      // unprintable (a throwing toString, a null-prototype object): no detail
+    }
+  }
   return 'the browser gave no detail';
 }
 
