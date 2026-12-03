@@ -80,6 +80,78 @@ describe('classifyError (#611)', () => {
     });
   });
 
+  it('pins every code to its category (the contract consumers write their copy against)', () => {
+    // A literal, not the module's constant: flipping any one mapping fails here.
+    expect({ ...ERROR_CODE_CATEGORY }).toEqual({
+      E_BGCODE_BOMB: 'too-large',
+      E_BGCODE_CHECKSUM: 'damaged',
+      E_BGCODE_CRC: 'damaged',
+      E_BGCODE_INFLATE: 'damaged',
+      E_BGCODE_MAGIC: 'damaged',
+      E_BGCODE_MEATPACK: 'damaged',
+      E_BGCODE_OPTION: 'fault',
+      E_BGCODE_SIZE: 'damaged',
+      E_BGCODE_TRUNCATED: 'damaged',
+      E_BGCODE_UNSUPPORTED_COMPRESSION: 'unsupported',
+      E_BGCODE_UNSUPPORTED_ENCODING: 'unsupported',
+      E_BGCODE_VERSION: 'unsupported',
+      E_BUSY: 'fault',
+      E_CANCELLED: 'cancelled',
+      E_CAPTURE_UNSUPPORTED: 'fault',
+      E_COLOR_MODE_UNAVAILABLE: 'fault',
+      E_CONTAINER: 'fault',
+      E_CONTAINER_CRC: 'damaged',
+      E_CONTAINER_DUPLICATE: 'damaged',
+      E_CONTAINER_ENCRYPTED: 'encrypted',
+      E_CONTAINER_FORMAT: 'damaged',
+      E_CONTAINER_HEADER_MISMATCH: 'damaged',
+      E_CONTAINER_INFLATE: 'damaged',
+      E_CONTAINER_LIMIT_ENTRIES: 'too-large',
+      E_CONTAINER_LIMIT_EXPANDED: 'too-large',
+      E_CONTAINER_LIMIT_NAME: 'too-large',
+      E_CONTAINER_LIMIT_TOTAL: 'too-large',
+      E_CONTAINER_METHOD: 'unsupported',
+      E_CONTAINER_NO_PAYLOAD: 'unsupported',
+      E_CONTAINER_OPTION: 'fault',
+      E_CONTAINER_ZIP64: 'unsupported',
+      E_CONTROL_REJECTED: 'fault',
+      E_DISPOSED: 'fault',
+      E_FRAME_CONTENT_UNAVAILABLE: 'fault',
+      E_GEOMETRY_BUILD: 'fault',
+      E_INTERNAL: 'fault',
+      E_LIMIT_BUFFER_BYTES: 'memory-budget',
+      E_LIMIT_INPUT_BYTES: 'too-large',
+      E_LIMIT_SEGMENTS: 'too-large',
+      E_MODEL_CYCLE: 'damaged',
+      E_MODEL_EMPTY: 'empty',
+      E_MODEL_OPTION: 'fault',
+      E_MODEL_PARSE: 'damaged',
+      E_MODEL_PREVIEW_DISPOSED: 'fault',
+      E_MODEL_RENDERER_UNAVAILABLE: 'fault',
+      E_MODEL_TOO_LARGE: 'too-large',
+      E_MODEL_TOO_MANY_INSTANCES: 'too-large',
+      E_MODEL_TOO_MANY_OBJECTS: 'too-large',
+      E_MODEL_TOO_MANY_TRIANGLES: 'too-large',
+      E_MODEL_TOO_MANY_VERTICES: 'too-large',
+      E_MODEL_UNSUPPORTED_KIND: 'unsupported',
+      E_PARSE_OPTION: 'fault',
+      E_POST_FAILED: 'fault',
+      E_PREVIEW_BUILD: 'fault',
+      E_PROTOCOL: 'fault',
+      E_RENDERER_LOAD: 'fault',
+      E_RENDERER_UNSUPPORTED: 'fault',
+      E_UNKNOWN: 'fault',
+      E_WORKER_CRASHED: 'fault',
+      E_WORKER_CREATE_FAILED: 'fault',
+      E_WORKER_TERMINATED: 'fault'
+    });
+  });
+
+  it('the table and the code list are frozen, so no caller can change classification for everyone', () => {
+    expect(Object.isFrozen(ERROR_CODE_CATEGORY)).toBe(true);
+    expect(Object.isFrozen(ERROR_CODES)).toBe(true);
+  });
+
   it('ERROR_CODES lists exactly the keys of the category map, sorted', () => {
     expect([...ERROR_CODES]).toEqual(Object.keys(ERROR_CODE_CATEGORY).sort());
     expect(ERROR_CODES.length).toBe(61);

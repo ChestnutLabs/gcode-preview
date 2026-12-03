@@ -238,6 +238,8 @@ To choose what to tell your user, pass any error, `state.error`, a parse `stopRe
 ```ts
 import { classifyError } from '@chestnutlabs/gcode-preview-core';
 
+// Only when there is an error: classifyError(null) is E_UNKNOWN / fault, not "all is well".
+if (state.error === null) return;
 const { code, category, inputRefusal } = classifyError(state.error);
 switch (category) {
   case 'encrypted':

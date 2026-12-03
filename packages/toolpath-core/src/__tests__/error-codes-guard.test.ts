@@ -1,7 +1,8 @@
 /**
- * Guard (#611): every `'E_…'` string literal in the packages' non-test source is a classified code, and
- * every classified code is still emitted somewhere. A new code can't ship unclassified, and a removed
- * one can't linger in the table.
+ * Guard (#611): every `E_…` token in the packages' non-test source (quoted, inside a longer string, a
+ * template literal or a comment) is a classified code or allowlisted, and every classified code is still
+ * emitted as a quoted literal somewhere. A new code can't ship unclassified, and a removed one can't
+ * linger in the table.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,11 +12,11 @@ import { ERROR_CODES, ERROR_CODE_CATEGORY } from '../index.js';
 
 const PACKAGES = fileURLToPath(new URL('../../../', import.meta.url));
 
-/**
- * `'E_…'` literals in package source that are NOT error codes. Keep it short; one line of reason each.
- * (Empty today: every such literal in packages/src is a real code.)
- */
-const NOT_ERROR_CODES: ReadonlyMap<string, string> = new Map<string, string>([]);
+/** `E_…` tokens in package source that are NOT error codes. Keep it short; one line of reason each. */
+const NOT_ERROR_CODES: ReadonlyMap<string, string> = new Map<string, string>([
+  ['E_POOL_SUPERSEDED', "geometry-pool.ts message prefix; reaches only a 'pool-serial-tubes' reason, never a code"],
+  ['E_POOL_DISPOSED', "geometry-pool.ts message prefix; reaches only a 'pool-serial-tubes' reason, never a code"]
+]);
 
 const CATEGORIES = new Set([
   'empty',
@@ -40,14 +41,22 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-function emittedCodes(): Map<string, string> {
+/** Every match of `pattern` (group 1) in the packages' non-test source, with where it was first seen. */
+function scan(pattern: RegExp): Map<string, string> {
   const found = new Map<string, string>();
   for (const pkg of readdirSync(PACKAGES)) {
     const src = join(PACKAGES, pkg, 'src');
     if (!existsSync(src) || !statSync(src).isDirectory()) continue;
     for (const file of sourceFiles(src)) {
-      for (const m of readFileSync(file, 'utf8').matchAll(/['"](E_[A-Z][A-Z0-9_]*)['"]/g)) {
-        if (!found.has(m[1])) found.set(m[1], `${pkg}/${file.slice(src.length + 1).replace(/\\/g, '/')}`);
+      for (const m of readFileSync(file, 'utf8').matchAll(pattern)) {
+        if (!found.has(m[1]))
+          found.set(
+            m[1],
+            `${pkg}/${file
+              .slice(src.length + 1)
+              .split('\\')
+              .join('/')}`
+          );
       }
     }
   }
@@ -55,17 +64,22 @@ function emittedCodes(): Map<string, string> {
 }
 
 describe('error-code guard (#611)', () => {
-  const emitted = emittedCodes();
+  /** Quoted literals: what the code actually emits. */
+  const emitted = scan(/['"](E_[A-Z][A-Z0-9_]*)['"]/g);
+  /** Every whole token, wherever it sits (a longer string, a template literal, a comment). */
+  const tokens = scan(/\b(E_[A-Z][A-Z0-9_]*)\b/g);
 
   it('scans the real package sources', () => {
     // Sanity: the scan found the parser's, the containers' and core's codes.
     expect(emitted.has('E_WORKER_CRASHED')).toBe(true);
     expect(emitted.has('E_CONTAINER_ENCRYPTED')).toBe(true);
     expect(emitted.has('E_RENDERER_LOAD')).toBe(true);
+    // The token scan also sees a code inside a longer string (the pool's message prefixes).
+    expect(tokens.has('E_POOL_SUPERSEDED')).toBe(true);
   });
 
-  it('every E_ literal in package source is classified (or allowlisted)', () => {
-    const unclassified = [...emitted]
+  it('every E_ token in package source is classified (or allowlisted)', () => {
+    const unclassified = [...tokens]
       .filter(([code]) => !(code in ERROR_CODE_CATEGORY) && !NOT_ERROR_CODES.has(code))
       .map(([code, where]) => `${code} (${where})`);
     expect(unclassified).toEqual([]);
@@ -82,7 +96,8 @@ describe('error-code guard (#611)', () => {
     expect(uncategorised).toEqual([]);
   });
 
-  it('the allowlist holds no real code', () => {
+  it('the allowlist holds no real code and nothing stale', () => {
     expect([...NOT_ERROR_CODES.keys()].filter((code) => code in ERROR_CODE_CATEGORY)).toEqual([]);
+    expect([...NOT_ERROR_CODES.keys()].filter((code) => !tokens.has(code))).toEqual([]);
   });
 });

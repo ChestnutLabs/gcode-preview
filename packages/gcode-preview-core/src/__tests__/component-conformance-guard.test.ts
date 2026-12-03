@@ -118,3 +118,33 @@ describe('component conformance: the re-parse case needs setSource and setParseO
     });
   }
 });
+
+describe('component conformance: the #611 case needs the onDisclosures seam', () => {
+  const cases = [...collect(unwired)].filter(([title]) => title.includes('(#611)'));
+
+  it('there is one #611 case', () => {
+    expect(cases.length).toBe(1);
+  });
+
+  for (const [title, run] of cases) {
+    it(`fails with the explicit message: ${title}`, async () => {
+      await expect(Promise.resolve().then(run)).rejects.toThrow(
+        'harness must implement onDisclosures (#611): no disclosure records reached it'
+      );
+    });
+  }
+
+  it('also fails explicitly when builds reach the harness but records do not', async () => {
+    // Wires build-complete (so the log is not empty) but drops onDisclosures, like an adapter that forgot it.
+    const buildsOnly: ComponentHarness = {
+      mount: (cb) => {
+        const base = unwired.mount(cb) as MountedComponent;
+        return { ...base, emitBuild: (_d: number, segments: number) => cb.onBuildComplete(segments) };
+      }
+    };
+    const [, run] = [...collect(buildsOnly)].find(([title]) => title.includes('(#611)'))!;
+    await expect(Promise.resolve().then(run)).rejects.toThrow(
+      'harness must implement onDisclosures (#611): no disclosure records reached it'
+    );
+  });
+});

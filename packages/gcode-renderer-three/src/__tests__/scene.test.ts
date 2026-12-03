@@ -7,6 +7,7 @@
  * incremental build, context-loss recovery, and disposal are all deterministic.
  */
 import { describe, expect, it, vi } from 'vitest';
+import type { RenderStats } from '../render-stats';
 import { Mesh, MeshBasicMaterial, MeshLambertMaterial, type LineLoop, type LineSegments } from 'three';
 import {
   FeatureRole,
@@ -894,6 +895,14 @@ describe('tubes quality mode (phase 4)', () => {
     const stats = h.renderer.getRenderStats();
     expect(stats?.disclosureRecords.map((r) => r.code)).toEqual(['tubes-lines']);
     expect(stats?.disclosures).toEqual([`tubes→lines: ${stats?.disclosureRecords[0].params.reason}`]);
+    // A defensive copy: a consumer changing the snapshot it was handed must not rewrite the renderer's
+    // live records, which every later snapshot of this build is assembled from (getRenderStats returns
+    // the cached snapshot, so re-assemble it the way the renderer does on its next build-complete).
+    const reason = stats?.disclosureRecords[0].params.reason;
+    (stats!.disclosureRecords[0].params as Record<string, unknown>).reason = 'tampered';
+    stats!.disclosureRecords.push({ code: 'extra', params: {} });
+    const next = (h.renderer as unknown as { assembleRenderStats(): RenderStats }).assembleRenderStats();
+    expect(next.disclosureRecords).toEqual([{ code: 'tubes-lines', params: { reason } }]);
     h.renderer.setQualityMode('full');
     h.runTicks();
     expect(h.renderer.getRenderStats()?.disclosureRecords).toEqual([]);
