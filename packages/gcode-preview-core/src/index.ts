@@ -11,6 +11,7 @@ export { LayerView2DRenderer, type LayerView2DRendererOptions } from './renderer
 export {
   renderStill,
   RenderStillError,
+  type RenderStillEncode,
   type RenderStillOptions,
   type RenderStillResult,
   type StillCameraPose

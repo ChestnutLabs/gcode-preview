@@ -66,9 +66,32 @@ hidden window, not on an interactive page's main thread.
 | `createWorker` / `parseOptions` | worker + wire options for the bytes path |
 | `createRenderer` | GL-backend injection (tests / exotic hosts) |
 
-Returns `{ canvas, width, height, layerCount, segmentCount, quality, parsed }`. The build runs to
-completion before a single render; the caller reads pixels from `canvas` in its own environment
-(`convertToBlob`, `toDataURL`, or a WebGL `readPixels`).
+Returns `{ canvas, width, height, layerCount, segmentCount, quality, parsed }`, plus `image` when
+`encode` is given. The build runs to completion before a single render; read pixels from `canvas` in
+your own environment (`convertToBlob`, `toDataURL`, or a WebGL `readPixels`), or pass `encode` to get
+the bytes (see [Encoded image bytes](#encoded-image-bytes)).
+
+## Encoded image bytes
+
+Pass `encode` to get the still back as an image file instead of reading the canvas yourself:
+
+```ts
+const { image } = await renderStill(gcodeBytes, {
+  canvas,
+  encode: { type: 'image/webp', quality: 0.8 } // or {} for a PNG
+});
+// image.bytes: Uint8Array of the file, image.type: 'image/webp'
+```
+
+| `encode` field | Meaning |
+| --- | --- |
+| `type` | `'image/png'` (default) or `'image/webp'`; anything else is a `RangeError` |
+| `quality` | 0 to 1, WebP only; omitted or `null` uses the browser default. A NaN, a value outside [0, 1], or a quality with PNG is a `RangeError` |
+
+Without `encode`, `result.image` is absent. The canvas is encoded as drawn, so the colours match what
+the canvas shows. `image.type` always equals the requested type: a browser that cannot encode WebP
+rejects with `E_ENCODE_UNSUPPORTED` instead of returning a PNG, and a null blob or a throwing encoder
+rejects with `E_ENCODE_FAILED`. Both are `RenderStillError` codes.
 
 ## Errors
 
