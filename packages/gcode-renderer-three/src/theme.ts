@@ -177,10 +177,10 @@ export type StudioLookVersion = 1 | 2;
 /** Options for {@link studioTheme}. */
 export interface StudioThemeOptions {
   /**
-   * The look version to return (default {@link STUDIO_LOOK_VERSION}, the newest). Pass `1` to keep the
-   * v0.22.0 look exactly. Any other value throws `RangeError`.
+   * The look version to return. `undefined` or `null` (unset) means the newest, {@link STUDIO_LOOK_VERSION}.
+   * Pass `1` to keep the v0.22.0 look exactly. Any other value that is not `1` or `2` throws `RangeError`.
    */
-  version?: StudioLookVersion;
+  version?: StudioLookVersion | null;
 }
 
 /**
@@ -190,7 +190,8 @@ export interface StudioThemeOptions {
  *
  * Looks are versioned so a consumer can freeze one: `studioTheme(mode)` returns the newest
  * (`studio@2`: a `#6f7378` 2 mm plate), `studioTheme(mode, { version: 1 })` the v0.22.0 look
- * (`studio@1`: a `#7c8086` 4 mm plate). Throws `RangeError` for any other version.
+ * (`studio@1`: a `#7c8086` 4 mm plate). A `version` of `undefined` or `null` means the newest; any other
+ * value that is not `1` or `2` throws `RangeError`.
  * Returns a fresh object each call.
  */
 export function studioTheme(mode: 'dark' | 'light', options?: StudioThemeOptions): Theme {
@@ -200,7 +201,7 @@ export function studioTheme(mode: 'dark' | 'light', options?: StudioThemeOptions
   throw new RangeError(`studioTheme: unknown look version ${String(version)} (expected 1 or 2)`);
 }
 
-/** studio@1, the v0.22.0 look. Frozen: do not edit (pin with `{ version: 1 }`). */
+/** `studio@1`, the v0.22.0 look. Frozen: do not edit (pin with `{ version: 1 }`). */
 function studioThemeV1(mode: 'dark' | 'light'): Theme {
   const bedSurface: BedSurface = { mode: 'solid', color: '#7c8086', thickness: 4, edgeColor: '#585c61' };
   return mode === 'dark'
@@ -225,7 +226,7 @@ function studioThemeV1(mode: 'dark' | 'light'): Theme {
 }
 
 /**
- * studio@2: the board's plate B (`#6f7378`, edge `#55595e`, 2 mm) with grid and outline alphas re-solved
+ * `studio@2`: the board's plate B (`#6f7378`, edge `#55595e`, 2 mm) with grid and outline alphas re-solved
  * on the darker plate (DD-032 §6). Light mode draws its outline in `#141a22` to keep the 3:1 bed edge.
  */
 function studioThemeV2(mode: 'dark' | 'light'): Theme {

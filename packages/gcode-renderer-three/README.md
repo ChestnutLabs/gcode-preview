@@ -34,7 +34,8 @@ renderer.setProgress(mapped); // DD-006 MappedProgress overlay
 `studioTheme('dark' | 'light')` returns a `Theme` (gradient backdrop, solid build plate with grid and outline,
 contact shadow) and `STUDIO_CAMERA_FOV` is `32`. Both are optional: with no theme the renderer is unchanged.
 The look is versioned: `studioTheme(mode)` is the newest (`STUDIO_LOOK_VERSION`, `2` since v0.25.0), and
-`studioTheme(mode, { version: 1 })` keeps the v0.22.0 look exactly. Any other version throws `RangeError`.
+`studioTheme(mode, { version: 1 })` keeps the v0.22.0 look exactly. `undefined` or `null` means the newest; any other
+value that is not `1` or `2` throws `RangeError`.
 
 ```ts
 import { ToolpathRenderer, studioTheme, STUDIO_CAMERA_FOV } from '@chestnutlabs/gcode-renderer-three';

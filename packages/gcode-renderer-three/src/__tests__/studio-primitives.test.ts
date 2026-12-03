@@ -161,11 +161,13 @@ describe('theme (DD-032)', () => {
     expect(studioTheme('light', { version: 2 })).toStrictEqual(V2_LIGHT);
   });
 
-  it('the default (no options, {}, version undefined) is studio@2', () => {
+  it('the default (no options, {}, version undefined or null) is studio@2', () => {
     expect(studioTheme('dark')).toStrictEqual(V2_DARK);
     expect(studioTheme('light')).toStrictEqual(V2_LIGHT);
     expect(studioTheme('dark', {})).toStrictEqual(V2_DARK);
     expect(studioTheme('light', { version: undefined })).toStrictEqual(V2_LIGHT);
+    expect(studioTheme('dark', { version: null })).toStrictEqual(V2_DARK);
+    expect(studioTheme('light', { version: null })).toStrictEqual(V2_LIGHT);
   });
 
   it.each([0, 3, 1.5, -1, Number.NaN, '2', '1'])('an unknown version %s throws RangeError', (version) => {

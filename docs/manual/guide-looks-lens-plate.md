@@ -42,8 +42,8 @@ toolpath shows through. A file with any extrusion, including a printer that also
 
 ### Look versions
 
-The Studio look is versioned, so an update to it never changes your viewer unless you want it to.
-`studioTheme(mode)` returns the newest version. Pass a version to keep the look you have:
+The Studio look is versioned. Pin a version and later updates never change your look; `studioTheme(mode)` always
+follows the newest look (v0.25.0 moves it to version 2). To keep the look you have, pin it:
 
 ```ts
 studioTheme('dark'); // the newest look (studio@2 since v0.25.0)
@@ -55,7 +55,8 @@ studioTheme('dark', { version: 1 }); // studio@1, the look from v0.22.0 to v0.24
 | `1` | v0.22.0 | the first Studio look: a `#7c8086` plate, 4 mm thick |
 | `2` | v0.25.0 | a darker `#6f7378` plate, 2 mm thick, with the grid and outline retuned to it; black and white filament now stand out from the plate about equally |
 
-`STUDIO_LOOK_VERSION` is the newest version (`2`). Any version other than `1` or `2` throws a `RangeError`.
+`STUDIO_LOOK_VERSION` is the newest version (`2`). A `version` of `undefined` or `null` means the newest; any other
+value that is not `1` or `2` throws a `RangeError`.
 
 ### Your own theme: values that throw
 
