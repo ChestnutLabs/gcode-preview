@@ -585,10 +585,11 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
    * Z-rule pen-down for a move from Z `from` to Z `to`: the pen was down and stays down (plunge/lift are
    * Travel). The caller sets `zRuleOff` for a move that carries E BEFORE asking, so that move never counts.
    */
+  const zThreshold = pen !== null && pen.kind === 'z' ? pen.threshold : NaN; // NaN: every comparison is false
   const zPenDown = (from: number, to: number): boolean => {
-    if (pen === null || pen.kind !== 'z' || zRuleOff) return false;
+    if (zRuleOff) return false;
     // The pen height is only known once a Z was commanded; the power-on Z = 0 is not a reading.
-    if (zWordSeen && from <= pen.threshold && to <= pen.threshold) {
+    if (zWordSeen && from <= zThreshold && to <= zThreshold) {
       penSeen = true;
       return true;
     }

@@ -368,3 +368,17 @@ describe('a rapid never draws, even with the pen down', () => {
     expect(kinds(parse('G0 Z0\nG0 X10\nG1 X20 F600\n', Z))).toEqual([2, 2, 128]);
   });
 });
+
+describe('survivor closers', () => {
+  it('a Z word on an ARC counts as the first commanded Z for the next arc', () => {
+    const ks = kinds(parse('G2 X10 Y0 I5 J0 Z0 F600\nG2 X20 Y0 I5 J0\n', { z: { downAtOrBelow: 0 } }));
+    const half = ks.length / 2;
+    expect(ks.slice(0, half).every((k) => k === 32 || k === 2 || k === 34)).toBe(true);
+    expect(ks.slice(half).every((k) => k === 160)).toBe(true);
+  });
+  for (const pen of [{ z: null }, { servo: null }, { z: [] }, { servo: [] }]) {
+    it(`pen ${JSON.stringify(pen)} throws E_PARSE_OPTION, not a TypeError`, () => {
+      expect(() => parse('G1 X1\n', pen)).toThrow(ParseOptionError);
+    });
+  }
+});
