@@ -168,13 +168,40 @@ export function resolveTheme(theme?: Theme): ResolvedTheme {
 /** Vertical field of view (degrees) of the Studio look's perspective camera (DD-032 §4.4). */
 export const STUDIO_CAMERA_FOV = 32;
 
+/** The newest Studio look version, what {@link studioTheme} returns when no `version` is given (DD-032 §4.4). */
+export const STUDIO_LOOK_VERSION = 2;
+
+/** A Studio look version (DD-032 §4.4). 1 = the v0.22.0 look; 2 = the darker 2 mm plate (v0.25.0). */
+export type StudioLookVersion = 1 | 2;
+
+/** Options for {@link studioTheme}. */
+export interface StudioThemeOptions {
+  /**
+   * The look version to return (default {@link STUDIO_LOOK_VERSION}, the newest). Pass `1` to keep the
+   * v0.22.0 look exactly. Any other value throws `RangeError`.
+   */
+  version?: StudioLookVersion;
+}
+
 /**
- * The Studio viewport look (DD-032 §4.4): a gradient backdrop, a solid 4 mm plate, a two-tier grid
+ * The Studio viewport look (DD-032 §4.4): a gradient backdrop, a solid mid-grey plate, a two-tier grid
  * (10 mm minor — the build volume's default `grid` pitch, which the preset relies on — and 50 mm major),
  * a bed outline, and a contact shadow. Lights, material preset, and the cage color stay default.
+ *
+ * Looks are versioned so a consumer can freeze one: `studioTheme(mode)` returns the newest
+ * (`studio@2`: a `#6f7378` 2 mm plate), `studioTheme(mode, { version: 1 })` the v0.22.0 look
+ * (`studio@1`: a `#7c8086` 4 mm plate). Throws `RangeError` for any other version.
  * Returns a fresh object each call.
  */
-export function studioTheme(mode: 'dark' | 'light'): Theme {
+export function studioTheme(mode: 'dark' | 'light', options?: StudioThemeOptions): Theme {
+  const version = options?.version ?? STUDIO_LOOK_VERSION;
+  if (version === 1) return studioThemeV1(mode);
+  if (version === 2) return studioThemeV2(mode);
+  throw new RangeError(`studioTheme: unknown look version ${String(version)} (expected 1 or 2)`);
+}
+
+/** studio@1, the v0.22.0 look. Frozen: do not edit (pin with `{ version: 1 }`). */
+function studioThemeV1(mode: 'dark' | 'light'): Theme {
   const bedSurface: BedSurface = { mode: 'solid', color: '#7c8086', thickness: 4, edgeColor: '#585c61' };
   return mode === 'dark'
     ? {
@@ -193,6 +220,33 @@ export function studioTheme(mode: 'dark' | 'light'): Theme {
         gridOpacity: 0.16,
         gridMajor: { every: 50, opacity: 0.55 },
         bedOutline: { color: '#1b2430', opacity: 0.87 },
+        contactShadow: { opacity: 0.3 }
+      };
+}
+
+/**
+ * studio@2: the board's plate B (`#6f7378`, edge `#55595e`, 2 mm) with grid and outline alphas re-solved
+ * on the darker plate (DD-032 §6). Light mode draws its outline in `#141a22` to keep the 3:1 bed edge.
+ */
+function studioThemeV2(mode: 'dark' | 'light'): Theme {
+  const bedSurface: BedSurface = { mode: 'solid', color: '#6f7378', thickness: 2, edgeColor: '#55595e' };
+  return mode === 'dark'
+    ? {
+        background: { top: '#23272e', bottom: '#2b3038' },
+        bedSurface,
+        gridColor: '#ffffff',
+        gridOpacity: 0.095,
+        gridMajor: { every: 50, opacity: 0.335 },
+        bedOutline: { color: '#ffffff', opacity: 0.73 },
+        contactShadow: { opacity: 0.4 }
+      }
+    : {
+        background: { top: '#dfe3e8', bottom: '#c9ced5' },
+        bedSurface,
+        gridColor: '#1b2430',
+        gridOpacity: 0.18,
+        gridMajor: { every: 50, opacity: 0.62 },
+        bedOutline: { color: '#141a22', opacity: 0.92 },
         contactShadow: { opacity: 0.3 }
       };
 }

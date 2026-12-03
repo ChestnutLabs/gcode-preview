@@ -14,7 +14,8 @@
  */
 export { CaptureUnsupportedError } from './capture.js';
 export type { CaptureOptions } from './capture.js';
-export { studioTheme, STUDIO_CAMERA_FOV } from './theme.js';
+export { studioTheme, STUDIO_CAMERA_FOV, STUDIO_LOOK_VERSION } from './theme.js';
+export type { StudioLookVersion, StudioThemeOptions } from './theme.js';
 export type { Theme, MaterialPreset, ThemeColor } from './theme.js';
 export type { CameraMode, CameraView, CameraState } from './interactive-stage.js';
 export type { PixelRatioOption } from './stage.js';

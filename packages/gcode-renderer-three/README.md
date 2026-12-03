@@ -33,6 +33,8 @@ renderer.setProgress(mapped); // DD-006 MappedProgress overlay
 
 `studioTheme('dark' | 'light')` returns a `Theme` (gradient backdrop, solid build plate with grid and outline,
 contact shadow) and `STUDIO_CAMERA_FOV` is `32`. Both are optional: with no theme the renderer is unchanged.
+The look is versioned: `studioTheme(mode)` is the newest (`STUDIO_LOOK_VERSION`, `2` since v0.25.0), and
+`studioTheme(mode, { version: 1 })` keeps the v0.22.0 look exactly. Any other version throws `RangeError`.
 
 ```ts
 import { ToolpathRenderer, studioTheme, STUDIO_CAMERA_FOV } from '@chestnutlabs/gcode-renderer-three';
@@ -130,7 +132,7 @@ or a framework adapter, which own the parse→render lifecycle.
 ## The three-free `/lite` entry
 
 `@chestnutlabs/gcode-renderer-three/lite` holds the pieces that never load three.js: `CaptureUnsupportedError`,
-`studioTheme`, `STUDIO_CAMERA_FOV`, the option checks below, and the theme, camera and capture types. You normally don't need it: the main
+`studioTheme`, `STUDIO_CAMERA_FOV`, `STUDIO_LOOK_VERSION`, the option checks below, and the theme, camera and capture types. You normally don't need it: the main
 entry exports the same things. It exists for packages that load the renderer on demand, like
 `@chestnutlabs/gcode-preview-core`, so a 2D-only app loads no three.js. If the main entry could not load (offline, or a stale deploy) or could not start (no WebGL), core reports
 `E_RENDERER_LOAD` on its `error` event, with `reason: 'load'` or `reason: 'start'`; for `'start'` (usually no WebGL), use `renderer: { mode: '2d' }`. Tests that wait a fixed number of ticks for the 3D renderer to bind can preload it

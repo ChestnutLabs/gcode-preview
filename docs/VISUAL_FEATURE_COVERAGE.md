@@ -157,6 +157,9 @@ are now closed:
   build. It sets the SDK default look (50° lens, cage on) so they still represent a consumer without a theme.
   The superseded `app-control-panel` and `diagnostics-panel` entries left the capability manifest: the app-UI
   shots of those names belong to `capture-app.mjs`.
+- **studio@2 (v0.25.0).** `studioTheme(mode)` now returns look version 2 (a darker 2 mm plate, grid and outline
+  retuned). All eight app-UI shots were recaptured on it. `studioTheme(mode, { version: 1 })` keeps the old look; it
+  has no image of its own, because the old shots showed it until this release and it is a pin, not a new feature.
 - **Reproducibility / release gate:** `docs:shots` (capability renders) and `docs:shots:app` (app-UI)
   regenerate the media; the RELEASE_REVIEW Visual disposition now explicitly covers app-UI + live-demo
   parity so a future cut can't advertise a stale UI (see the release template).
@@ -253,7 +256,7 @@ are now closed:
 | Polygonal bed | ✅ | harness | `bed-polygon` | ✅ | gallery | concept-dialects-containers | covered (media + README + gallery); interactive bed selector still pending |
 | Excluded-region outlines | ✅ | ✅ | — | ❌ | — | — | needs screenshot |
 | Bed surface / texture themes | ✅ | ✅ | `app-studio-light`, `app-control-panel` | ✅ | gallery | guide-looks-lens-plate | covered (via the Studio look, which uses the solid bed surface) |
-| Studio look preset (`studioTheme`, opt-in; gradient backdrop, plate, outline, contact shadow) | ✅ | Feature Lab Look selector (starts on Studio dark) + 4 showcases | `app-control-panel` (dark), `app-studio-light` | ✅ (README caption states opt-in) | homepage card + gallery | guide-looks-lens-plate + adapters + 4 READMEs + renderer-three README | covered — every page showing it says it is an opt-in preset and the default look is unchanged |
+| Studio look preset (`studioTheme`, opt-in, versioned: studio@2 default, `{ version: 1 }` pin; gradient backdrop, plate, outline, contact shadow) | ✅ | Feature Lab Look selector (starts on Studio dark) + 4 showcases | `app-control-panel` (dark), `app-studio-light` | ✅ (README caption states opt-in) | homepage card + gallery | guide-looks-lens-plate + adapters + 4 READMEs + renderer-three README | covered — every page showing it says it is an opt-in preset and the default look is unchanged |
 | Camera lens (`cameraFov`, 10-120°) | ✅ | Feature Lab Lens slider + 4 showcases | `app-lens-compare` (50° vs 32°) | ✅ | gallery | guide-looks-lens-plate + adapters | covered |
 | Pixel ratio (`pixelRatio`, number in (0, 4] or `'device'`) | ✅ | Feature Lab Pixel ratio selector (both viewers) | — (no shot: HiDPI sharpness depends on the capturing display and does not survive a downscaled PNG; the screenshot harness runs at ratio 1) | ✅ | — | guide-looks-lens-plate ("Sharpness on high-DPI screens") + adapters + 4 READMEs + renderer-three README | covered in prose and demo; no image by design |
 | Model-viewer build plate + honest `placement` (`known`/`inferred`/`approximated`/`null`) | ✅ | Feature Lab Prepare (plate toggle, placement line) + showcases (placement line) | `app-prepare`, `app-prepare-plate` | ✅ | gallery | guide-looks-lens-plate | covered — the multi-plate demo file is synthetic and labelled so; only the `inferred` and `known` paths are shown for it, `approximated` for the STL/3MF fixtures |

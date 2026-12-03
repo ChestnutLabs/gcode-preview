@@ -21,6 +21,7 @@ import {
   CONTACT_SHADOW_Z,
   DEFAULT_THEME,
   STUDIO_CAMERA_FOV,
+  STUDIO_LOOK_VERSION,
   createBackdrop,
   createBuildVolume,
   createContactShadow,
@@ -104,28 +105,79 @@ describe('theme (DD-032)', () => {
     expect(resolveTheme({ gridOpacity: 0, bedOutline: { opacity: 1 } }).gridOpacity).toBe(0);
   });
 
-  it('studioTheme matches the §4.4 table; STUDIO_CAMERA_FOV is 32', () => {
+  // studio@1 is frozen: these are the v0.22.0 values, byte for byte (the pre-version `studioTheme(mode)`).
+  const V1_PLATE = { mode: 'solid', color: '#7c8086', thickness: 4, edgeColor: '#585c61' };
+  const V1_DARK = {
+    background: { top: '#23272e', bottom: '#2b3038' },
+    bedSurface: V1_PLATE,
+    gridColor: '#ffffff',
+    gridOpacity: 0.11,
+    gridMajor: { every: 50, opacity: 0.39 },
+    bedOutline: { color: '#ffffff', opacity: 0.83 },
+    contactShadow: { opacity: 0.4 }
+  };
+  const V1_LIGHT = {
+    background: { top: '#dfe3e8', bottom: '#c9ced5' },
+    bedSurface: V1_PLATE,
+    gridColor: '#1b2430',
+    gridOpacity: 0.16,
+    gridMajor: { every: 50, opacity: 0.55 },
+    bedOutline: { color: '#1b2430', opacity: 0.87 },
+    contactShadow: { opacity: 0.3 }
+  };
+  // studio@2 (DD-032 §4.4 v2 row): plate B, alphas re-solved on it.
+  const V2_PLATE = { mode: 'solid', color: '#6f7378', thickness: 2, edgeColor: '#55595e' };
+  const V2_DARK = {
+    background: { top: '#23272e', bottom: '#2b3038' },
+    bedSurface: V2_PLATE,
+    gridColor: '#ffffff',
+    gridOpacity: 0.095,
+    gridMajor: { every: 50, opacity: 0.335 },
+    bedOutline: { color: '#ffffff', opacity: 0.73 },
+    contactShadow: { opacity: 0.4 }
+  };
+  const V2_LIGHT = {
+    background: { top: '#dfe3e8', bottom: '#c9ced5' },
+    bedSurface: V2_PLATE,
+    gridColor: '#1b2430',
+    gridOpacity: 0.18,
+    gridMajor: { every: 50, opacity: 0.62 },
+    bedOutline: { color: '#141a22', opacity: 0.92 },
+    contactShadow: { opacity: 0.3 }
+  };
+
+  it('STUDIO_CAMERA_FOV is 32; STUDIO_LOOK_VERSION is 2', () => {
     expect(STUDIO_CAMERA_FOV).toBe(32);
-    const plate = { mode: 'solid', color: '#7c8086', thickness: 4, edgeColor: '#585c61' };
-    expect(studioTheme('dark')).toStrictEqual({
-      background: { top: '#23272e', bottom: '#2b3038' },
-      bedSurface: plate,
-      gridColor: '#ffffff',
-      gridOpacity: 0.11,
-      gridMajor: { every: 50, opacity: 0.39 },
-      bedOutline: { color: '#ffffff', opacity: 0.83 },
-      contactShadow: { opacity: 0.4 }
-    });
-    expect(studioTheme('light')).toStrictEqual({
-      background: { top: '#dfe3e8', bottom: '#c9ced5' },
-      bedSurface: plate,
-      gridColor: '#1b2430',
-      gridOpacity: 0.16,
-      gridMajor: { every: 50, opacity: 0.55 },
-      bedOutline: { color: '#1b2430', opacity: 0.87 },
-      contactShadow: { opacity: 0.3 }
-    });
+    expect(STUDIO_LOOK_VERSION).toBe(2);
+  });
+
+  it('studioTheme(mode, { version: 1 }) is the frozen v0.22.0 look', () => {
+    expect(studioTheme('dark', { version: 1 })).toStrictEqual(V1_DARK);
+    expect(studioTheme('light', { version: 1 })).toStrictEqual(V1_LIGHT);
+  });
+
+  it('studioTheme(mode, { version: 2 }) is studio@2', () => {
+    expect(studioTheme('dark', { version: 2 })).toStrictEqual(V2_DARK);
+    expect(studioTheme('light', { version: 2 })).toStrictEqual(V2_LIGHT);
+  });
+
+  it('the default (no options, {}, version undefined) is studio@2', () => {
+    expect(studioTheme('dark')).toStrictEqual(V2_DARK);
+    expect(studioTheme('light')).toStrictEqual(V2_LIGHT);
+    expect(studioTheme('dark', {})).toStrictEqual(V2_DARK);
+    expect(studioTheme('light', { version: undefined })).toStrictEqual(V2_LIGHT);
+  });
+
+  it.each([0, 3, 1.5, -1, Number.NaN, '2', '1'])('an unknown version %s throws RangeError', (version) => {
+    expect(() => studioTheme('dark', { version: version as never })).toThrow(RangeError);
+    expect(() => studioTheme('light', { version: version as never })).toThrow(
+      /^studioTheme: unknown look version .* \(expected 1 or 2\)$/
+    );
+  });
+
+  it('returns a fresh object each call, for every version', () => {
     expect(studioTheme('dark')).not.toBe(studioTheme('dark'));
+    expect(studioTheme('dark', { version: 1 })).not.toBe(studioTheme('dark', { version: 1 }));
   });
 });
 

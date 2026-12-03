@@ -50,6 +50,7 @@ describe('the ./lite entry', () => {
       'QUALITY_POLICIES',
       'RENDERER_MODES',
       'STUDIO_CAMERA_FOV',
+      'STUDIO_LOOK_VERSION',
       'checkBuildVolume',
       'checkCameraFov',
       'checkCameraMode',
@@ -65,6 +66,7 @@ describe('the ./lite entry', () => {
       'studioTheme'
     ]);
     expect(lite.STUDIO_CAMERA_FOV).toBe(32);
+    expect(lite.STUDIO_LOOK_VERSION).toBe(2);
     expect(new lite.CaptureUnsupportedError('x')).toBeInstanceOf(Error);
   });
 
