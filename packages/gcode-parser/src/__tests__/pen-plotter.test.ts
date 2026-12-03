@@ -293,7 +293,8 @@ describe('Z rule gating: off once E or M3/M4 has been seen, never on a move that
 });
 
 describe('M280 handling when the servo pen is configured', () => {
-  const unsupported = (ir: ToolpathIR): number => ir.header.warnings.filter((w) => w.code === 'unsupported-command').length;
+  const unsupported = (ir: ToolpathIR): number =>
+    ir.header.warnings.filter((w) => w.code === 'unsupported-command').length;
 
   it('a matching M280 is consumed without an unsupported-command warning', () => {
     expect(unsupported(parse('M280 P0 S30\nG1 X1 F600\n', SERVO))).toBe(0);
