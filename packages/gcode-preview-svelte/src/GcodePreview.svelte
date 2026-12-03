@@ -94,7 +94,7 @@
       frameContent,
       interactionQuality,
       theme,
-      colorMode,
+      colorMode: colorMode ?? undefined,
       tube,
       adjacentLayers,
       ...rendererOptions
@@ -174,7 +174,7 @@
   // buildVolume must be reactive too (#274) — matching Vue's watch and React's useEffect. A machine
   // geometry is (re)applied via the handle; a plain BuildVolumeDef is an init-time renderer option
   // (above) that a post-mount change re-applies here as well (React and Vue do the same).
-  $: if (buildVolume !== undefined) preview.controls.setBuildVolume(buildVolume);
+  $: if (buildVolume != null) preview.controls.setBuildVolume(buildVolume);
   // Only `source` re-parses. `parseOptions` is read inside the function, so the `$:` block does not track it:
   // an inline `parseOptions={{ ... }}` is a new object every render and must not re-parse an unchanged file
   // (React reads it from a ref and Vue untracked, so all three adapters agree). #435.
@@ -223,7 +223,7 @@
   $: preview.controls.setKindVisible('cut', showCut);
   $: preview.controls.setShowRetractions(showRetractions);
   $: preview.controls.setBuildVolumeCage(showVolumeCage);
-  $: if (colorMode !== undefined) preview.controls.setColorMode(colorMode);
+  $: if (colorMode != null) preview.controls.setColorMode(colorMode);
   // #520: what the controls last received for the four 3D-only construction props; each applies only when
   // its value differs. 3D was built with the construction values, so mount is a no-op there (a re-applied
   // quality would rebuild). 2D starts from the documented defaults, so only a non-default mount value is
@@ -263,7 +263,7 @@
   $: preview.controls.setInteractionQuality(interactionQuality);
   $: if (view != null) preview.controls.setView(view);
   $: if (cameraState !== undefined && cameraState !== null) preview.controls.setCameraState(cameraState);
-  $: if (theme !== undefined) preview.controls.setTheme(theme);
+  $: if (theme != null) preview.controls.setTheme(theme);
   $: if (progress === null || progress === undefined) preview.clearProgress();
   else preview.observeProgress(progress);
 

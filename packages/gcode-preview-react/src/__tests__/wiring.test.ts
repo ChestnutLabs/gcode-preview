@@ -155,6 +155,34 @@ describe('<GcodePreview> (react) wiring: props reach the controller', () => {
     await m.unmount();
   });
 
+  it('a null colorMode / theme at mount is the unset default: no throw, colorMode construction option undefined, nothing applied', async () => {
+    const m = await mount({ colorMode: null, theme: null });
+    expect(created[0].options.renderer).toMatchObject({ colorMode: undefined });
+    expect(calls('setColorMode')).toEqual([]);
+    expect(calls('setTheme')).toEqual([]);
+    await m.unmount();
+  });
+
+  it('clearing colorMode to null sends no setColorMode (its setter does not take null); a real value then applies', async () => {
+    const m = await mount({ colorMode: { mode: 'single', color: [1, 0, 0] } });
+    log.length = 0;
+    await m.set({ colorMode: null });
+    expect(calls('setColorMode')).toEqual([]);
+    await m.set({ colorMode: { mode: 'single', color: [0, 1, 0] } });
+    expect(calls('setColorMode')).toEqual(['setColorMode({"mode":"single","color":[0,1,0]})']);
+    await m.unmount();
+  });
+
+  it('clearing theme to null sends no setTheme (its setter does not take null); a real value then applies', async () => {
+    const m = await mount({ theme: { background: '#101010' } });
+    log.length = 0;
+    await m.set({ theme: null });
+    expect(calls('setTheme')).toEqual([]);
+    await m.set({ theme: { background: '#fff' } });
+    expect(calls('setTheme')).toEqual(['setTheme({"background":"#fff"})']);
+    await m.unmount();
+  });
+
   it('changes after mount apply, and clearing layerRange / progress resets them', async () => {
     const m = await mount({ layerRange: [1, 2], progress: { v: 1, timestampMs: 1, position: { byte: 1 } } });
     log.length = 0;

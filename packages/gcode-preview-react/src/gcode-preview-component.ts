@@ -182,7 +182,7 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
       frameContent: props.frameContent ?? 'all',
       interactionQuality: props.interactionQuality ?? 'off',
       theme: props.theme,
-      colorMode: props.colorMode,
+      colorMode: props.colorMode ?? undefined,
       tube: props.tube,
       adjacentLayers: props.adjacentLayers,
       ...props.rendererOptions
@@ -362,7 +362,7 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
     preview.controls.setBuildVolumeCage(showVolumeCage ?? true);
   }, [showVolumeCage]);
   useEffect(() => {
-    if (colorMode !== undefined) preview.controls.setColorMode(colorMode);
+    if (colorMode != null) preview.controls.setColorMode(colorMode);
   }, [colorMode]);
   useEffect(() => {
     if (quality === undefined || quality === appliedRef.current.quality) return;
@@ -403,7 +403,7 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
     if (cameraState !== undefined && cameraState !== null) preview.controls.setCameraState(cameraState);
   }, [cameraState]);
   useEffect(() => {
-    if (theme !== undefined) preview.controls.setTheme(theme);
+    if (theme != null) preview.controls.setTheme(theme);
   }, [theme]);
   useEffect(() => {
     if (buildVolume === undefined) return;
