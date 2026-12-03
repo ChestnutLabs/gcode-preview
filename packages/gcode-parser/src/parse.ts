@@ -171,7 +171,7 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Validate `ParseOptions.pen`; a present but malformed option throws {@link ParseOptionError} (no file data can). */
-export function resolvePen(pen: unknown): ResolvedPen {
+function resolvePen(pen: unknown): ResolvedPen {
   if (pen === undefined) return null;
   if (!isPlainObject(pen)) throw new ParseOptionError('pen must be an object ({ servo } or { z })');
   const keys = Object.keys(pen);
@@ -211,7 +211,7 @@ export function resolvePen(pen: unknown): ResolvedPen {
 
 export interface ParseOptions {
   parserVersion?: string;
-  /** Pen-plotter pen state (#579). Absent = today's behaviour exactly. See {@link PenOptions}. */
+  /** Pen-plotter pen state (#579). Absent = today's behaviour exactly. See `PenOptions`. */
   pen?: PenOptions;
   sourceId?: string;
   limits?: Partial<ParseLimits>;

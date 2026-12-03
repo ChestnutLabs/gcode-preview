@@ -377,7 +377,13 @@ describe('survivor closers', () => {
     expect(ks.slice(0, half).every((k) => k === 32 || k === 2 || k === 34)).toBe(true);
     expect(ks.slice(half).every((k) => k === 160)).toBe(true);
   });
-  for (const pen of [{ z: null }, { servo: null }, { z: [] }, { servo: [] }]) {
+  for (const pen of [
+    { z: null },
+    { servo: null },
+    { z: [] },
+    { servo: [] },
+    { servo: { pin: null, downAngles: [20, 40] } }
+  ]) {
     it(`pen ${JSON.stringify(pen)} throws E_PARSE_OPTION, not a TypeError`, () => {
       expect(() => parse('G1 X1\n', pen)).toThrow(ParseOptionError);
     });
