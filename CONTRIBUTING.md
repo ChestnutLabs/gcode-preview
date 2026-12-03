@@ -62,8 +62,12 @@ npm run pack:check       # packaged-artifact gate (pack snapshots + publint + at
 npm run check
 ```
 
-Or run them all in CI order, stopping at the first failure, with `npm run gate`. It builds the
-package dists in dependency order and caps test workers at 8 (`GATE_MAX_WORKERS` overrides).
+Or run them all, stopping at the first failure, with `npm run gate`. It caps test workers at 8
+(`GATE_MAX_WORKERS` overrides) and runs the tests in CI's dist state: it first deletes every package
+`dist` (`tools/clean-dists.mjs`; it refuses to follow a symlink or junction), rebuilds only the packages
+with a `prepare` script, and builds all package dists in dependency order after the tests. A gate that
+stops early leaves only those prepare-script dists, so the demo, examples and svelte-compat need a
+passing gate or `npm run build -w <pkg>` first.
 Add `-- --ci` for the license, consumer-fixture and pack gates too, and `-- --install` to run
 `npm ci` first.
 
