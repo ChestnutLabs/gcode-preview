@@ -183,6 +183,36 @@ describe('<GcodePreview> (react) wiring: props reach the controller', () => {
     await m.unmount();
   });
 
+  it('a null buildVolume at mount does not throw: construction option undefined, no setBuildVolume', async () => {
+    const m = await mount({ buildVolume: null });
+    expect(created[0].options.renderer?.buildVolume).toBeUndefined();
+    expect(calls('setBuildVolume(')).toEqual([]);
+    await m.unmount();
+  });
+
+  it('clearing buildVolume to null sends no setBuildVolume (no throw); a real value then applies', async () => {
+    const m = await mount({ buildVolume: { x: 1, y: 2, z: 3 } });
+    log.length = 0;
+    await m.set({ buildVolume: null });
+    expect(calls('setBuildVolume(')).toEqual([]);
+    await m.set({ buildVolume: { x: 7, y: 8, z: 9 } });
+    expect(calls('setBuildVolume(')).toEqual(['setBuildVolume({"x":7,"y":8,"z":9})']);
+    await m.unmount();
+  });
+
+  it('a null view at mount applies nothing; clearing view to null sends no setView; a real value then applies', async () => {
+    const m = await mount({ view: null });
+    expect(calls('setView')).toEqual([]);
+    await m.set({ view: 'top' });
+    expect(calls('setView')).toEqual(['setView("top")']);
+    log.length = 0;
+    await m.set({ view: null });
+    expect(calls('setView')).toEqual([]);
+    await m.set({ view: 'iso' });
+    expect(calls('setView')).toEqual(['setView("iso")']);
+    await m.unmount();
+  });
+
   it('changes after mount apply, and clearing layerRange / progress resets them', async () => {
     const m = await mount({ layerRange: [1, 2], progress: { v: 1, timestampMs: 1, position: { byte: 1 } } });
     log.length = 0;
