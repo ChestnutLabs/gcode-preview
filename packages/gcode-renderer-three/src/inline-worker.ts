@@ -17,15 +17,29 @@ import type { GeometryWorkerLike } from './geometry-pool.js';
 import { GEOMETRY_WORKER_SOURCE } from './geometry-worker-source.js';
 
 /**
+ * Thrown by {@link createInlineGeometryWorker} when this host cannot run a blob worker (no `Worker` / `Blob` /
+ * `URL.createObjectURL`, or the browser refused it, typically a CSP `worker-src` without `blob:`). Carries the stable
+ * `code` `E_WORKER_UNAVAILABLE` and `category` `unsupported` for consumer branching.
+ */
+export class WorkerUnavailableError extends Error {
+  readonly code = 'E_WORKER_UNAVAILABLE';
+  readonly category = 'unsupported';
+  constructor(message: string) {
+    super(message);
+    this.name = 'WorkerUnavailableError';
+  }
+}
+
+/**
  * Create one geometry worker from the bundled source. Pass it as `createGeometryWorker` (to `renderStill`, or in
  * a controller's `rendererOptions`). Each call makes its own Worker; `terminate()` also revokes the blob URL.
  *
- * @throws if `Worker`, `Blob` or `URL.createObjectURL` is missing (a non-browser host), or the browser refuses
+ * @throws {@link WorkerUnavailableError} if `Worker`, `Blob` or `URL.createObjectURL` is missing (a non-browser host), or the browser refuses
  *   the blob worker.
  */
 export function createInlineGeometryWorker(): GeometryWorkerLike {
   if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || typeof URL.createObjectURL !== 'function') {
-    throw new Error(
+    throw new WorkerUnavailableError(
       'createInlineGeometryWorker needs a browser-class host with Worker, Blob and URL.createObjectURL; ' +
         'pass your own createGeometryWorker here.'
     );
@@ -36,7 +50,7 @@ export function createInlineGeometryWorker(): GeometryWorkerLike {
     worker = new Worker(url);
   } catch (err) {
     URL.revokeObjectURL(url);
-    throw new Error(
+    throw new WorkerUnavailableError(
       `createInlineGeometryWorker could not start a blob: worker (a CSP worker-src without blob: blocks it): ${
         err instanceof Error ? err.message : String(err)
       }`

@@ -53,6 +53,35 @@ likewise hardened against zip-bombs and path traversal.
 - **Custom:** pass **`createWorker`** for a slim build, custom dialect adapters, other bundlers, or
   strict-CSP environments. Both paths are first-class.
 
+## Parallel tube building without bundler worker support
+
+The geometry pool's worker is a file next to the renderer package, found with
+`new URL('./geometry-worker.js', import.meta.url)`. Whether your bundler ships that file decides whether the pool
+can start:
+
+| Bundler | Default factory (`new URL` worker) | `createInlineGeometryWorker` |
+| --- | --- | --- |
+| Vite | Works: emits the worker file | Works |
+| webpack 5 | Works: emits the worker file | Works |
+| esbuild | The worker 404s: the URL is left unresolved | Works |
+| Rollup (no worker plugin) | The worker 404s: the URL is left unresolved | Works |
+
+When it can't start, nothing breaks. The renderer builds the same tubes on the main thread and says so in its
+build disclosures (`pool→serial-tubes`). To keep the parallel build on esbuild or Rollup, pass the inline factory:
+
+```ts
+import { createInlineGeometryWorker } from '@chestnutlabs/gcode-renderer-three/inline-worker';
+
+// renderStill({ createGeometryWorker: createInlineGeometryWorker, ... })
+// a controller: rendererOptions: { createGeometryWorker: createInlineGeometryWorker }
+```
+
+It carries the worker as a small string (about 3.4 KB). The worker is a `blob:` URL, so a page with a
+Content-Security-Policy needs `worker-src blob:`, or `blob:` in the `child-src` / `script-src` fallback. Without it,
+`createInlineGeometryWorker` throws `WorkerUnavailableError` (`code: 'E_WORKER_UNAVAILABLE'`, `category:
+'unsupported'`) and the renderer falls back to the main-thread build above. To ship the worker file yourself, import
+`@chestnutlabs/gcode-renderer-three/geometry-worker`.
+
 ## Rendering performance
 
 The Three.js renderer keeps interactions cheap: **layer chunks** with decimation disclosure, layer

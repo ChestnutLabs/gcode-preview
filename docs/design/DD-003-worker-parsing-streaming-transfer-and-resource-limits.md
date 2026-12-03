@@ -23,6 +23,17 @@ benchmarks), issue #41 (this DD), architecture doc §7, master plan §8.3/§9.2/
 > - **§5.2 amendment:** the parse loop must take an **explicit bounded event-loop yield** so a queued
 >   `cancel` can actually be processed; the <250 ms cancellation test verifies the **cooperative** path;
 >   `terminate()` is last-resort only.
+> - **§4.4 follow-on, geometry worker (2026-12-03, #612 part c):** the **parse** worker stays non-inline, as decided
+>   above. The DD-028 **geometry** worker gets an *opt-in* inline factory, `createInlineGeometryWorker`
+>   (`@chestnutlabs/gcode-renderer-three/inline-worker`), because the §4.4(b) objections do not hold for it. Its
+>   kernel is `three`-free with no dependencies and minifies to about 3.4 KB (the parse worker carries dialects,
+>   containers and inflate), so the bundle cost is negligible. A `worker-src` CSP that blocks `blob:` is also
+>   non-fatal: the pool throws `E_WORKER_UNAVAILABLE` (category `unsupported`) out of the factory and the
+>   renderer builds the same tubes serially (`pool→serial-tubes` disclosure; pinned in `pool-wiring.test.ts`),
+>   whereas a blocked parse worker is fatal. Motivation: with the default `new URL(..., import.meta.url)` factory,
+>   esbuild and plain Rollup leave the URL unresolved and the worker 404s (measured; Vite and webpack 5 emit it).
+>   The default factory is unchanged; the inline one is passed explicitly, and the worker entry is also exported as
+>   `./geometry-worker` for consumers who bundle it themselves.
 
 ---
 

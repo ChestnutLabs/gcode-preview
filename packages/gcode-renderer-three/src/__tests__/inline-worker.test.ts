@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runInNewContext } from 'node:vm';
 import { GEOMETRY_WORKER_SOURCE } from '../geometry-worker-source.js';
-import { createInlineGeometryWorker } from '../inline-worker.js';
+import { createInlineGeometryWorker, WorkerUnavailableError } from '../inline-worker.js';
 import { handleGeometryMessage } from '../geometry-worker-core.js';
 import { createBrowserGeometryWorker } from '../geometry-pool.js';
 
@@ -106,6 +106,22 @@ function stubHost(opts: { workerThrows?: Error } = {}): Calls {
 }
 
 describe('createInlineGeometryWorker', () => {
+  it('failures are WorkerUnavailableError: code E_WORKER_UNAVAILABLE, category unsupported', () => {
+    vi.stubGlobal('Worker', undefined);
+    let caught: unknown;
+    try {
+      createInlineGeometryWorker();
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(WorkerUnavailableError);
+    expect((caught as WorkerUnavailableError).code).toBe('E_WORKER_UNAVAILABLE');
+    expect((caught as WorkerUnavailableError).category).toBe('unsupported');
+    expect((caught as WorkerUnavailableError).name).toBe('WorkerUnavailableError');
+    stubHost({ workerThrows: new Error('x') });
+    expect(() => createInlineGeometryWorker()).toThrow(WorkerUnavailableError);
+  });
+
   it('builds one text/javascript blob from the bundled source and starts a Worker on its URL', () => {
     const calls = stubHost();
     const w = createInlineGeometryWorker();
@@ -176,5 +192,22 @@ describe('bundler independence (esbuild, which does not emit `new URL` workers)'
   it('the default factory leaves a `new URL(./geometry-worker.js)` that esbuild cannot emit (why this exists)', async () => {
     const text = await bundle('../geometry-pool.ts');
     expect(text).toContain('new URL("./geometry-worker.js", import.meta.url)');
+  });
+});
+
+describe('package exports', () => {
+  it('the inline-worker and geometry-worker subpaths are exported with types and import conditions', async () => {
+    const { readFileSync } = await import('node:fs');
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+      exports: Record<string, unknown>;
+    };
+    expect(pkg.exports['./inline-worker']).toEqual({
+      types: './dist/inline-worker.d.ts',
+      import: './dist/inline-worker.js'
+    });
+    expect(pkg.exports['./geometry-worker']).toEqual({
+      types: './dist/geometry-worker.d.ts',
+      import: './dist/geometry-worker.js'
+    });
   });
 });
