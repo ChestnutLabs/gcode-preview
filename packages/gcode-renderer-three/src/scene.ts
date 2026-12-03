@@ -43,7 +43,7 @@ import {
   Vector3
 } from 'three';
 import { MoveKind } from '@chestnutlabs/toolpath-core';
-import type { FeatureRoleValue, MachineGeometry, MappedProgress, ToolpathIR } from '@chestnutlabs/toolpath-core';
+import type { DisclosureRecord, FeatureRoleValue, MachineGeometry, MappedProgress, ToolpathIR } from '@chestnutlabs/toolpath-core';
 import { autoDecimation, buildChunks, type ChunkBuildResult, type GeometryChunk } from './chunks.js';
 import { checkColorMode } from '@chestnutlabs/gcode-colors';
 import { buildChunkColors, type ColorMode } from './colors.js';
@@ -472,6 +472,7 @@ export class ToolpathRenderer {
   private firstRenderMs: number | null = null;
   /** Honest degradation reasons accumulated during the current build (decimation, tubes→lines). */
   private buildDisclosures: string[] = [];
+  private buildDisclosureRecords: DisclosureRecord[] = [];
   /** The tube byte budget that actually constrained this build (coarsened / forced lines); else null. */
   private constrainingTubeBudget: number | null = null;
   // ─── Parallel geometry build (DD-028) ───
@@ -713,6 +714,7 @@ export class ToolpathRenderer {
     this.buildStartMs = performance.now();
     this.firstRenderMs = null;
     this.buildDisclosures = [];
+    this.buildDisclosureRecords = [];
     this.constrainingTubeBudget = null;
     // Fidelity policy (DD-023 §4 D6). `full` renders the COMPLETE representation (never auto-decimate);
     // `fast` prefers flat lines; `adaptive` keeps the capability-aware `auto` decimation for the LINES
@@ -951,6 +953,7 @@ export class ToolpathRenderer {
    */
   private fallbackToSerialTubes(reason: string): void {
     this.buildDisclosures.push(`pool→serial-tubes: ${reason}`);
+    this.buildDisclosureRecords.push({ code: 'pool-serial-tubes', params: { reason } });
     this.buildParallelism = 'main';
     this.poolWorkerCount = 0;
     this.geometryPool?.dispose();
@@ -968,6 +971,7 @@ export class ToolpathRenderer {
     // DD-027: capture the honest degradation for the diagnostics snapshot. A budget-driven fallback
     // means the tube byte budget was the binding constraint that forced lines.
     this.buildDisclosures.push(`tubes→lines: ${reason}`);
+    this.buildDisclosureRecords.push({ code: 'tubes-lines', params: { reason } });
     if (/budget/i.test(reason) && Number.isFinite(this.tubeByteBudget)) {
       this.constrainingTubeBudget = this.tubeByteBudget;
     }
@@ -1961,6 +1965,7 @@ export class ToolpathRenderer {
       workerCount: this.poolWorkerCount,
       qualityMode: this.qualityMode,
       disclosures: [...this.buildDisclosures],
+      disclosureRecords: this.buildDisclosureRecords.map((r) => ({ code: r.code, params: { ...r.params } })),
       // Renderer-side timings; parse-spanning ones are core's to fill (DD-027 Phase 2).
       parseMs: null,
       geometryBuildMs: this.buildStartMs === null ? null : performance.now() - this.buildStartMs,

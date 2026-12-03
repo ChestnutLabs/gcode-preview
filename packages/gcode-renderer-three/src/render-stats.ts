@@ -13,6 +13,7 @@
  * does not observe parse start. `@chestnutlabs/gcode-preview-core` fills them in when it re-emits the
  * snapshot (DD-027 Phase 2), because only it spans parse-start → first render.
  */
+import type { DisclosureRecord } from '@chestnutlabs/toolpath-core';
 import { classifyRenderer, type RenderCapability } from './capability.js';
 
 /** A single immutable render-diagnostics snapshot (DD-027 §4). */
@@ -57,6 +58,13 @@ export interface RenderStats {
   /** Honest degradation reasons already emitted for this build (decimation, tubes→lines fallback); may
    *  be empty. */
   disclosures: string[];
+  /**
+   * The same disclosures as structured records (#611), in the same order, for consumers that write their
+   * own sentence: `{ code: 'pool-serial-tubes', params: { reason } }` (the worker pool failed; tubes were
+   * built on the main thread) and `{ code: 'tubes-lines', params: { reason } }` (tubes fell back to lines).
+   * More codes may be added in a minor release; skip codes you don't know.
+   */
+  disclosureRecords: DisclosureRecord[];
 
   // ─── Timings (ms; `null` when the phase did not run / is unmeasurable) ───
   /** Parse duration — `null` on the renderer snapshot (core fills it; DD-027 Phase 2). */

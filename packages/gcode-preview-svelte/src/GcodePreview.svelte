@@ -135,8 +135,14 @@
       case 'buildComplete': {
         dispatch('buildcomplete', { segments: e.segments, quality: e.quality });
         let disclosure = '';
-        const off = preview.state.subscribe((s) => (disclosure = s.disclosure));
+        let disclosures = [];
+        const off = preview.state.subscribe((s) => {
+          disclosure = s.disclosure;
+          disclosures = s.disclosures;
+        });
         off();
+        // #611: the structured records ride their own event; `disclosure` keeps its string detail.
+        dispatch('disclosures', disclosures);
         dispatch('disclosure', disclosure);
         break;
       }

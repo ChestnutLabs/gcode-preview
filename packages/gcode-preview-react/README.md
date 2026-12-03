@@ -33,7 +33,7 @@ defaults — `source`, `parseOptions`, `buildVolume` (consumer-wins bed preceden
 Brim; gate on `capabilities.featureRoles`), `progress` (DD-006 observation), `createWorker` — with
 matching callbacks (`onReady`, `onCameraChange`, `onParseError`, `onParseCancelled`,
 `onParseProgress`, `onStage`, `onBuildComplete`, `onQualityFallback`,
-`onMachineGeometryMismatch`/`Discovered`, `onProgressPresentationChanged`, `onDisclosure`,
+`onMachineGeometryMismatch`/`Discovered`, `onProgressPresentationChanged`, `onDisclosure` (text, then the same notices as `{ code, params }` records),
 `onRendererUnsupported`, `onError`). The full handle is reachable via `ref`; its `controls` reach the imperative surface —
 `getRenderStats()` (render diagnostics), `pickSegment(ndcX, ndcY, threshold?)` (source-mapping /
 picking), `isColorModeAvailable(mode)`, and `capture(opts?)` (image `Blob`, also `handle.capture`).

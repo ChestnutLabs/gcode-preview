@@ -65,6 +65,28 @@ export class CancelledError extends ParseSessionError {
   }
 }
 
+/**
+ * A readable reason for a worker `error` event (#611), instead of `[object Event]`. A browser
+ * `ErrorEvent` carries `message` and, sometimes, `filename`/`lineno`; a cross-origin or out-of-memory
+ * failure often carries neither. It never guesses a cause the event doesn't state.
+ */
+function describeWorkerError(err: unknown): string {
+  if (err instanceof Error && err.message !== '') return err.message;
+  if (typeof err === 'object' && err !== null) {
+    const { message, filename, lineno } = err as { message?: unknown; filename?: unknown; lineno?: unknown };
+    const where =
+      typeof filename === 'string' && filename !== ''
+        ? typeof lineno === 'number' && lineno > 0
+          ? `${filename}:${lineno}`
+          : filename
+        : '';
+    if (typeof message === 'string' && message !== '') return where !== '' ? `${message} (${where})` : message;
+    if (where !== '') return `error at ${where}`;
+  }
+  if (typeof err === 'string' && err !== '') return err;
+  return 'the browser gave no detail';
+}
+
 /** Default worker path (DD-003 §4.4 option a): bundler-native module worker. */
 function defaultWorkerFactory(): WorkerLike {
   return new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }) as unknown as WorkerLike;
@@ -213,10 +235,9 @@ export class GcodeParseSession {
           this.settle(
             active,
             undefined,
-            new ParseSessionError(
-              'E_WORKER_CRASHED',
-              `worker crashed: ${err instanceof Error ? err.message : String(err)}`
-            )
+            new ParseSessionError('E_WORKER_CRASHED', `worker crashed: ${describeWorkerError(err)}`, undefined, {
+              cause: err
+            })
           );
         }
       };

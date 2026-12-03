@@ -7,6 +7,7 @@ import {
   makeSuiteStubGL,
   runComponentConformanceSuite
 } from '@chestnutlabs/gcode-preview-core/testing';
+import type { DisclosureRecord } from '@chestnutlabs/gcode-preview-core';
 import { type GcodePreviewElement, defineGcodePreview } from '../index';
 
 const settle = async (): Promise<void> => {
@@ -38,7 +39,11 @@ runComponentConformanceSuite(
       el.addEventListener('build-complete', (e) =>
         cb.onBuildComplete((e as CustomEvent<{ segments: number }>).detail.segments)
       );
-      el.addEventListener('disclosure', (e) => cb.onDisclosure((e as CustomEvent<{ text: string }>).detail.text));
+      el.addEventListener('disclosure', (e) => {
+        const d = (e as CustomEvent<{ text: string; records: readonly DisclosureRecord[] }>).detail;
+        cb.onDisclosure(d.text);
+        cb.onDisclosures?.(d.records);
+      });
       el.addEventListener('renderer-unsupported', (e) => {
         const d = (e as CustomEvent<{ feature: string; message: string }>).detail;
         cb.onRendererUnsupported?.(d.feature, d.message);

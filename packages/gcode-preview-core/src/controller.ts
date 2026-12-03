@@ -62,6 +62,7 @@ import {
   segmentsCompletedAtTime,
   type Confidence,
   type DialectMetadata,
+  type DisclosureRecord,
   type FeatureRoleValue,
   type MachineGeometry,
   type MappedProgress,
@@ -239,6 +240,16 @@ export interface GcodePreviewState {
    * `"3 segments with a non-finite coordinate were not drawn."`. Updated on every `buildComplete`.
    */
   disclosure: string;
+  /**
+   * The same disclosure as structured records (#611), for consumers that write their own (translated)
+   * sentence; empty when the build draws everything. In order:
+   * - `{ code: 'decimated', params: { every, segments } }`: every `every`-th drawn segment is shown
+   *   (layer boundaries kept, travel hidden); `segments` were drawn.
+   * - `{ code: 'non-finite-skipped', params: { count } }`: `count` segments with a non-finite
+   *   coordinate were not drawn.
+   * More codes may be added in a minor release; skip codes you don't know.
+   */
+  disclosures: readonly DisclosureRecord[];
   /**
    * Estimated total print time in ms (#181), or null before a parse. `timeEstimateSource` says whether
    * it's the slicer's own estimate (`'slicer'`, trustworthy) or a kinematic approximation
@@ -446,6 +457,7 @@ const INITIAL_STATE: GcodePreviewState = {
   layerCount: 0,
   segmentCount: 0,
   disclosure: '',
+  disclosures: [],
   totalTimeMs: null,
   timeEstimateSource: null,
   availableColorModes: [],
@@ -630,9 +642,15 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
             ? '1 segment with a non-finite coordinate was not drawn.'
             : `${skipped.toLocaleString()} segments with a non-finite coordinate were not drawn.`
           : '';
+      const disclosures: DisclosureRecord[] = [];
+      if (e.decimationApplied > 1) {
+        disclosures.push({ code: 'decimated', params: { every: e.decimationApplied, segments: e.segments } });
+      }
+      if (skipped > 0) disclosures.push({ code: 'non-finite-skipped', params: { count: skipped } });
       mutate({
         activeQuality: e.quality,
-        disclosure: decimated !== '' && nonFinite !== '' ? `${decimated} ${nonFinite}` : decimated + nonFinite
+        disclosure: decimated !== '' && nonFinite !== '' ? `${decimated} ${nonFinite}` : decimated + nonFinite,
+        disclosures
       });
     } else if (e.type === 'qualityFallback') {
       mutate({ activeQuality: e.to });

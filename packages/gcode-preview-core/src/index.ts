@@ -26,3 +26,7 @@ export type { PixelRatioOption } from '@chestnutlabs/gcode-renderer-three';
 // Interactive view capture (DD-030 D1): the options type + the typed unsupported error for consumers.
 export type { CaptureOptions } from '@chestnutlabs/gcode-renderer-three';
 export { CaptureUnsupportedError } from '@chestnutlabs/gcode-renderer-three/lite';
+// The error-code contract (#611): every stable code, its category, and the classifier, so a consumer
+// maps errors to its own messages in one place. Also on @chestnutlabs/toolpath-core.
+export { classifyError, ERROR_CODES, ERROR_CODE_CATEGORY } from '@chestnutlabs/toolpath-core';
+export type { DisclosureRecord, ErrorCategory, ErrorClassification, ErrorCode } from '@chestnutlabs/toolpath-core';
