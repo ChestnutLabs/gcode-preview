@@ -580,7 +580,7 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
   let penDownServo = false; // latest matching M280 put the pen down
   let penSeen = false; // a matching M280 (servo) or a Z-rule pen-down feed move (z) was seen → penState 'known'
   let zWordSeen = false; // a move named Z earlier in the file (so the current Z is a reading, not the power-on 0)
-  let zRuleOff = false; // an E word or M3/M4 appeared earlier in the file: the Z rule never applies after that
+  let zRuleOff = false; // an E word, M3/M4, or an FDM start-sequence code appeared earlier: the Z rule never applies after that
   /**
    * Z-rule pen-down for a move from Z `from` to Z `to`: the pen was down and stays down (plunge/lift are
    * Travel). The caller sets `zRuleOff` for a move that carries E BEFORE asking, so that move never counts.
@@ -1329,6 +1329,19 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
       for (const gcode of cmd.codes) {
         if (onCommand !== undefined) {
           onCommand({ gcode, params: cmd.params, rawLine, srcByte: offset, segIndex: writer.count });
+        }
+        // #579: a slicer start sequence (extruder mode, E datum, heater commands) says FDM; a pen plotter
+        // never emits these. The Z rule is off from here, so a prime move at a low Z before the first E is not a stroke.
+        if (
+          gcode === 'm82' ||
+          gcode === 'm83' ||
+          gcode === 'm104' ||
+          gcode === 'm109' ||
+          gcode === 'm140' ||
+          gcode === 'm190' ||
+          (gcode === 'g92' && cmd.params.e !== undefined)
+        ) {
+          zRuleOff = true;
         }
         switch (gcode) {
           case 'g0':

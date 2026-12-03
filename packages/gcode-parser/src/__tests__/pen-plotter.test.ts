@@ -247,6 +247,40 @@ describe('pen option validation: a bad option throws E_PARSE_OPTION before parsi
   });
 });
 
+describe('Z rule gating: off at an FDM start-sequence code, before any E word (#619 F1)', () => {
+  const Z02 = { z: { downAtOrBelow: 0.2 } };
+  // A Prusa-style prime: Z lowered to the first-layer height, then a feed move with no E (the prime travel).
+  const prog = (code: string): string => `G0 Z0.2\n${code}\nG1 Y-3 F1000\nG1 X10\n`;
+
+  it('control: with no FDM code the same moves are pen-down strokes', () => {
+    expect(kinds(parse('G0 Z0.2\nG1 Y-3 F1000\nG1 X10\n', Z02))).toEqual([2, 128, 128]);
+    expect(caps(parse('G0 Z0.2\nG1 Y-3 F1000\nG1 X10\n', Z02)).penState).toBe('known');
+  });
+
+  it.each(['M82', 'M83', 'M104 S200', 'M109 S200', 'M140 S60', 'M190 S60', 'G92 E0'])(
+    '%s turns the Z rule off: the moves stay Travel and penState is not known',
+    (code) => {
+      const ir = parse(prog(code), Z02);
+      expect(kinds(ir)).toEqual([2, 2, 2]);
+      expect(kinds(ir)).toEqual(kinds(parse(prog(code))));
+      expect(caps(ir).penState).not.toBe('known');
+    }
+  );
+
+  it('G92 without an E word is not an FDM signal', () => {
+    expect(kinds(parse(prog('G92 X0'), Z02))).toEqual([2, 128, 128]);
+  });
+
+  it('a real Prusa FDM file parsed with pen.z at its first-layer height reads the same as the default parse', () => {
+    const text = readFileSync(join(cncDir, '..', '..', 'gcodes', 'calicat.gcode'), 'utf8');
+    const plain = parse(text);
+    const set = parse(text, Z02);
+    expect(kinds(set)).toEqual(kinds(plain));
+    expect(kindHistogram(set)[128]).toBeUndefined();
+    expect(caps(set).penState).not.toBe('known');
+  });
+});
+
 describe('Z rule gating: off once E or M3/M4 has been seen, never on a move that carries E (lead decision b+c)', () => {
   const Z0 = { z: { downAtOrBelow: 0 } };
 
