@@ -3,7 +3,7 @@
  * every classified code is still emitted somewhere. A new code can't ship unclassified, and a removed
  * one can't linger in the table.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -17,7 +17,16 @@ const PACKAGES = fileURLToPath(new URL('../../../', import.meta.url));
  */
 const NOT_ERROR_CODES: ReadonlyMap<string, string> = new Map<string, string>([]);
 
-const CATEGORIES = new Set(['empty', 'damaged', 'unsupported', 'encrypted', 'too-large', 'memory-budget', 'cancelled', 'fault']);
+const CATEGORIES = new Set([
+  'empty',
+  'damaged',
+  'unsupported',
+  'encrypted',
+  'too-large',
+  'memory-budget',
+  'cancelled',
+  'fault'
+]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -35,13 +44,7 @@ function emittedCodes(): Map<string, string> {
   const found = new Map<string, string>();
   for (const pkg of readdirSync(PACKAGES)) {
     const src = join(PACKAGES, pkg, 'src');
-    let isDir = false;
-    try {
-      isDir = statSync(src).isDirectory();
-    } catch {
-      isDir = false;
-    }
-    if (!isDir) continue;
+    if (!existsSync(src) || !statSync(src).isDirectory()) continue;
     for (const file of sourceFiles(src)) {
       for (const m of readFileSync(file, 'utf8').matchAll(/['"](E_[A-Z][A-Z0-9_]*)['"]/g)) {
         if (!found.has(m[1])) found.set(m[1], `${pkg}/${file.slice(src.length + 1).replace(/\\/g, '/')}`);

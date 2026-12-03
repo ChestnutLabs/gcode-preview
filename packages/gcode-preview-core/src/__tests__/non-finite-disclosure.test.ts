@@ -238,7 +238,14 @@ describe('3D: non-finite disclosure (#518)', () => {
     await settle();
     const r = c.raw.renderer() as unknown as { emit(e: unknown): void };
     const emit = (extra: object): void =>
-      r.emit({ type: 'buildComplete', segments: 9, decimationApplied: 1, travelHidden: false, quality: 'lines', ...extra });
+      r.emit({
+        type: 'buildComplete',
+        segments: 9,
+        decimationApplied: 1,
+        travelHidden: false,
+        quality: 'lines',
+        ...extra
+      });
 
     // Two notices in one string: two records, decimation first.
     emit({ skippedNonFinite: 2, decimationApplied: 3, travelHidden: true });

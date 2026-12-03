@@ -43,7 +43,13 @@ import {
   Vector3
 } from 'three';
 import { MoveKind } from '@chestnutlabs/toolpath-core';
-import type { DisclosureRecord, FeatureRoleValue, MachineGeometry, MappedProgress, ToolpathIR } from '@chestnutlabs/toolpath-core';
+import type {
+  DisclosureRecord,
+  FeatureRoleValue,
+  MachineGeometry,
+  MappedProgress,
+  ToolpathIR
+} from '@chestnutlabs/toolpath-core';
 import { autoDecimation, buildChunks, type ChunkBuildResult, type GeometryChunk } from './chunks.js';
 import { checkColorMode } from '@chestnutlabs/gcode-colors';
 import { buildChunkColors, type ColorMode } from './colors.js';

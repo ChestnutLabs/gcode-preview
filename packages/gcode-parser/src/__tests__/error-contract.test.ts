@@ -74,7 +74,11 @@ describe('budget code (#611)', () => {
   it('BudgetExceededError carries E_LIMIT_BUFFER_BYTES and is not a refusal', () => {
     const err = new BudgetExceededError(10, 20, 30);
     expect(err.code).toBe('E_LIMIT_BUFFER_BYTES');
-    expect(classifyError(err)).toEqual({ code: 'E_LIMIT_BUFFER_BYTES', category: 'memory-budget', inputRefusal: false });
+    expect(classifyError(err)).toEqual({
+      code: 'E_LIMIT_BUFFER_BYTES',
+      category: 'memory-budget',
+      inputRefusal: false
+    });
   });
 
   it('a partial budget parse result classifies as memory-budget, not a refusal', () => {

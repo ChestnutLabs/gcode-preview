@@ -57,6 +57,8 @@ describe('package boundaries (DD-002 §5)', () => {
   it('exposes exactly the documented public surface', () => {
     expect(Object.keys(api).sort()).toEqual([
       'DEFAULT_STALE_AFTER_MS',
+      'ERROR_CODES',
+      'ERROR_CODE_CATEGORY',
       'FeatureRole',
       'HOUSEKEEPING_ROLES',
       'IR_SCHEMA_VERSION',
@@ -67,6 +69,7 @@ describe('package boundaries (DD-002 §5)', () => {
       'buildSourceIndex',
       'buildSourceLineIndex',
       'byteRangeOfLine',
+      'classifyError',
       'classifyModelBounds',
       'computeSegmentBounds',
       'computeToolpathTime',
