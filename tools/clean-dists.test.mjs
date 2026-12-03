@@ -8,6 +8,8 @@ import { findLinks, findRoot, main, samePath, workspaceDirs } from './clean-dist
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const script = path.join(repoRoot, 'tools', 'clean-dists.mjs');
+// A tree shipped without .git (the mutation box) can't run the two real-repository checks; CI's checkout can.
+const inGit = findRoot(repoRoot) !== null;
 
 // Each fixture is a fake repo in a temp dir: main() gets a stub git that reports it as the root, and
 // `self` set to it, so nothing here can reach the real worktree's dists.
@@ -228,7 +230,6 @@ describe('helpers', () => {
   it('findRoot is null outside a worktree and samePath ignores case only on Windows', () => {
     expect(findRoot(root, () => ({ status: 128, stdout: '' }))).toBeNull();
     expect(findRoot(root, () => ({ status: 0, stdout: '\n' }))).toBeNull();
-    expect(samePath(findRoot(repoRoot), repoRoot)).toBe(true);
     expect(samePath('C:/A/b', 'c:\\a\\B', 'win32')).toBe(true);
     expect(samePath('/a/b', '/A/b', 'linux')).toBe(false);
   });
@@ -247,7 +248,11 @@ describe('CLI', () => {
     expect(exists(root, 'packages', 'a', 'dist')).toBe(true);
   });
 
-  it('dry-runs against this repository without deleting', () => {
+  it.skipIf(!inGit)('finds this repository as its own root', () => {
+    expect(samePath(findRoot(repoRoot), repoRoot)).toBe(true);
+  });
+
+  it.skipIf(!inGit)('dry-runs against this repository without deleting', () => {
     const r = spawnSync(process.execPath, [script, '--dry-run'], { cwd: repoRoot, encoding: 'utf8' });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/clean-dists: \d+ dists? to delete/);
