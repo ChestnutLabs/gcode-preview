@@ -121,7 +121,9 @@ export const ERROR_CODE_CATEGORY = Object.freeze({
   E_UNKNOWN: 'fault',
   E_WORKER_CRASHED: 'fault',
   E_WORKER_CREATE_FAILED: 'fault',
-  E_WORKER_TERMINATED: 'fault'
+  E_WORKER_TERMINATED: 'fault',
+  /** `createInlineGeometryWorker` could not start a blob worker (no Worker/Blob, or a CSP without `worker-src blob:`). */
+  E_WORKER_UNAVAILABLE: 'fault'
 } as const satisfies Record<string, ErrorCategory>);
 
 /** A stable error code the toolkit emits. May grow in a minor release. */

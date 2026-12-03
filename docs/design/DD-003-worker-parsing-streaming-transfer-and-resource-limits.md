@@ -28,7 +28,7 @@ benchmarks), issue #41 (this DD), architecture doc §7, master plan §8.3/§9.2/
 >   (`@chestnutlabs/gcode-renderer-three/inline-worker`), because the §4.4(b) objections do not hold for it. Its
 >   kernel is `three`-free with no dependencies and minifies to about 3.4 KB (the parse worker carries dialects,
 >   containers and inflate), so the bundle cost is negligible. A `worker-src` CSP that blocks `blob:` is also
->   non-fatal: the pool throws `E_WORKER_UNAVAILABLE` (category `unsupported`) out of the factory and the
+>   non-fatal: the factory throws `E_WORKER_UNAVAILABLE` (a `fault` in `classifyError`) and the
 >   renderer builds the same tubes serially (`pool→serial-tubes` disclosure; pinned in `pool-wiring.test.ts`),
 >   whereas a blocked parse worker is fatal. Motivation: with the default `new URL(..., import.meta.url)` factory,
 >   esbuild and plain Rollup leave the URL unresolved and the worker 404s (measured; Vite and webpack 5 emit it).

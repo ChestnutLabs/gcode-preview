@@ -106,7 +106,7 @@ function stubHost(opts: { workerThrows?: Error } = {}): Calls {
 }
 
 describe('createInlineGeometryWorker', () => {
-  it('failures are WorkerUnavailableError: code E_WORKER_UNAVAILABLE, category unsupported', () => {
+  it('failures are WorkerUnavailableError: code E_WORKER_UNAVAILABLE', () => {
     vi.stubGlobal('Worker', undefined);
     let caught: unknown;
     try {
@@ -116,7 +116,6 @@ describe('createInlineGeometryWorker', () => {
     }
     expect(caught).toBeInstanceOf(WorkerUnavailableError);
     expect((caught as WorkerUnavailableError).code).toBe('E_WORKER_UNAVAILABLE');
-    expect((caught as WorkerUnavailableError).category).toBe('unsupported');
     expect((caught as WorkerUnavailableError).name).toBe('WorkerUnavailableError');
     stubHost({ workerThrows: new Error('x') });
     expect(() => createInlineGeometryWorker()).toThrow(WorkerUnavailableError);

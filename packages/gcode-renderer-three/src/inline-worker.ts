@@ -19,11 +19,11 @@ import { GEOMETRY_WORKER_SOURCE } from './geometry-worker-source.js';
 /**
  * Thrown by {@link createInlineGeometryWorker} when this host cannot run a blob worker (no `Worker` / `Blob` /
  * `URL.createObjectURL`, or the browser refused it, typically a CSP `worker-src` without `blob:`). Carries the stable
- * `code` `E_WORKER_UNAVAILABLE` and `category` `unsupported` for consumer branching.
+ * `code` `E_WORKER_UNAVAILABLE` for consumer branching (`classifyError` calls it a `fault`: the host cannot run it, the
+ * file is fine).
  */
 export class WorkerUnavailableError extends Error {
   readonly code = 'E_WORKER_UNAVAILABLE';
-  readonly category = 'unsupported';
   constructor(message: string) {
     super(message);
     this.name = 'WorkerUnavailableError';
