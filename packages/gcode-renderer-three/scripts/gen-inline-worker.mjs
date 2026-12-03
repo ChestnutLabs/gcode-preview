@@ -7,6 +7,7 @@
 // The output is committed, so building the package needs no extra step and `tsc` order is unaffected.
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
+import process from 'node:process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
