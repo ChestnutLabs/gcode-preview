@@ -153,14 +153,18 @@ say which values mean "pen down", through `parseOptions.pen`. Without the option
 | Convention | Option | Pen is down when |
 |---|---|---|
 | Hobby servo, `M280 P<n> S<angle>` | `pen: { servo: { pin?, downAngles: [min, max] } }` | the latest matching `M280` has `S` from `min` to `max`, inclusive; any other `S` is pen up. `pin` limits it to one `P` number; without `pin` every servo counts |
-| Z-lift pen | `pen: { z: { downAtOrBelow } }` | the move ends at `Z` ≤ `downAtOrBelow` |
+| Z-lift pen | `pen: { z: { downAtOrBelow } }` | the move starts and ends at `Z` ≤ `downAtOrBelow`, after the file has named a `Z` |
 
 With the option set, an XY feed move made with the pen down is `Cut`. The move that plunges or lifts the
 pen, and every `G0`, stays `Travel`. `Cut` counts in `bounds`, so the drawn extent frames the drawing.
 The angles and the threshold are machine-specific and there is no standard, so nothing is guessed: a file
 that never matches gets `penState: 'unavailable'` and one `pen-state-no-match` info warning. `penState` is
-`known` only when the option is set and the file moves the pen. The Z rule never applies to a file that
-extrudes (`E`) or uses `M3`/`M4`: a first-layer travel or a CNC plunge is not a pen. A bad option throws
+`known` only when the option is set and the file moves the pen; with no option the key is absent, so a
+default parse is unchanged. An `M280` for another `pin`, or one with no `S`, is not the pen and stays an
+`unsupported-command`. The Z rule is off from the first `E` word or `M3`/`M4` onward, and it never applies to a
+move that carries `E`: a first-layer travel or a CNC plunge is not a pen. The check runs as the file
+streams, so a Z-pen file that draws first and extrudes later keeps the early strokes as `Cut` and
+reads nothing after the first `E`; do not set the Z option on a file like that. A bad option throws
 `E_PARSE_OPTION`. The option is part of `parseOptions`, which every adapter hands to the worker unchanged,
 so there is no new prop. Fixtures: `cnc-plotter-servo-pen`, `cnc-plotter-z-pen`; tests:
 `pen-plotter.test.ts`, `corpus-cnc-plotter.test.ts`. Not validated on hardware.

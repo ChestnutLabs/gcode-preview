@@ -181,7 +181,7 @@ describe('the pen option never changes files it does not apply to', () => {
     for (const name of ['plotter-servo-pen.gcode', 'plotter-z-pen.gcode']) {
       const ir = parse(read(name));
       expect(kindHistogram(ir)[128]).toBeUndefined();
-      expect(caps(ir).penState).toBe('unavailable');
+      expect('penState' in caps(ir)).toBe(false); // the key only exists when pen is configured (goldens unchanged)
       expect(ir.header.capabilities.cutMoves).toBe('unavailable');
     }
   });
@@ -244,5 +244,127 @@ describe('pen option validation: a bad option throws E_PARSE_OPTION before parsi
   it('valid shapes are accepted, including pin 0 and a single-angle range [30, 30]', () => {
     expect(() => parse('G1 X1\n', { servo: { pin: 0, downAngles: [30, 30] } })).not.toThrow();
     expect(() => parse('G1 X1\n', { z: { downAtOrBelow: -2.5 } })).not.toThrow();
+  });
+});
+
+describe('Z rule gating: off once E or M3/M4 has been seen, never on a move that carries E (lead decision b+c)', () => {
+  const Z0 = { z: { downAtOrBelow: 0 } };
+
+  it('before any E or spindle, a Z-pen file draws: this is the documented pre-E limit', () => {
+    // G0 Z0 plunge, then two feed strokes at Z0, no E anywhere: Cut.
+    expect(kinds(parse('G0 Z0\nG1 X10 F600\nG1 X20\n', Z0))).toEqual([2, 128, 128]);
+  });
+
+  it('pre-E Z-down moves stay Cut after the file later extrudes; later Z-down moves are Travel', () => {
+    const prog = 'G0 Z0\nG1 X10 F600\nG1 X20 Y0 E1\nG1 X30\nG1 X40\n';
+    // [plunge Travel, pre-E stroke Cut, extrusion, then rule off: Travel, Travel]
+    expect(kinds(parse(prog, Z0))).toEqual([2, 128, 1, 2, 2]);
+    expect(kinds(parse(prog))).toEqual([2, 2, 1, 2, 2]);
+  });
+
+  it('a move that carries E is never pen-down, even a zero or negative E delta', () => {
+    expect(kinds(parse('G0 Z0\nG1 X10 E0 F600\nG1 X20\n', Z0))).toEqual([2, 2, 2]);
+    expect(kinds(parse('G0 Z0\nG1 X10 E-1 F600\nG1 X20\n', Z0))).toEqual([2, 2, 2]);
+  });
+
+  it('an arc that carries E turns the Z rule off', () => {
+    expect(kinds(parse('G0 Z0\nG2 X10 Y0 I5 J0 E0 F600\nG1 X20\n', Z0)).every((k) => (k & 128) === 0)).toBe(true);
+  });
+
+  it('M4 and M3 turn the Z rule off from then on', () => {
+    for (const m of ['M3 S1', 'M4 S1']) {
+      const ir = parse(`G0 Z0\nG1 X10 F600\n${m}\nM5\nG1 X20\n`, Z0);
+      expect(kinds(ir)).toEqual([2, 128, 2]);
+      expect(kinds(parse(`G0 Z0\nG1 X10 F600\n${m}\nM5\nG1 X20\n`))).toEqual([2, 2, 2]);
+    }
+  });
+
+  it('a Z-pen arc drawn at Z0 is Cut | ArcSegment; a rapid at Z0 is Travel', () => {
+    const ir = parse('G0 Z0\nG2 X10 Y0 I5 J0 F600\nG0 X20\n', Z0);
+    const ks = kinds(ir);
+    expect(ks[0]).toBe(2);
+    expect(ks.slice(1, -1).every((k) => k === 160)).toBe(true);
+    expect(ks[ks.length - 1]).toBe(2);
+  });
+
+  it('a move that starts above the threshold is not drawing (lift and plunge are Travel)', () => {
+    expect(kinds(parse('G0 Z5\nG1 Z0 F600\nG1 Z5\n', Z0))).toEqual([2, 2, 2]);
+  });
+});
+
+describe('M280 handling when the servo pen is configured', () => {
+  const unsupported = (ir: ToolpathIR): number => ir.header.warnings.filter((w) => w.code === 'unsupported-command').length;
+
+  it('a matching M280 is consumed without an unsupported-command warning', () => {
+    expect(unsupported(parse('M280 P0 S30\nG1 X1 F600\n', SERVO))).toBe(0);
+  });
+
+  it('an M280 for another pin stays an unsupported command and does not move the pen', () => {
+    const pen = { servo: { pin: 1, downAngles: [20, 40] } };
+    const ir = parse('M280 P0 S30\nG1 X1 F600\n', pen);
+    expect(unsupported(ir)).toBe(1);
+    expect(caps(ir).penState).toBe('unavailable');
+  });
+
+  it('an M280 with no S (a position query) stays an unsupported command and does not move the pen', () => {
+    const ir = parse('M280 P0 S30\nM280 P0\nG1 X1 F600\n', SERVO);
+    expect(unsupported(ir)).toBe(1);
+    expect(kinds(ir)).toEqual([128]);
+  });
+
+  it('M280 without P matches a pinned config only if pin is unset', () => {
+    expect(kinds(parse('M280 S30\nG1 X1 F600\n', SERVO))).toEqual([128]);
+    expect(kinds(parse('M280 S30\nG1 X1 F600\n', { servo: { pin: 0, downAngles: [20, 40] } }))).toEqual([2]);
+  });
+
+  it('a servo option does not turn the Z rule on, and a Z option does not consume M280', () => {
+    expect(kinds(parse('G0 Z0\nG1 X1 F600\n', SERVO))).toEqual([2, 2]);
+    expect(unsupported(parse('M280 P0 S30\nG1 X1 F600\n', Z))).toBe(1);
+    expect(kinds(parse('M280 P0 S30\nG1 X1 F600\n', Z))).toEqual([2]);
+  });
+
+  it('a pen-down servo arc is Cut | ArcSegment', () => {
+    const ks = kinds(parse('M280 P0 S30\nG2 X10 Y0 I5 J0 F600\n', SERVO));
+    expect(ks.length).toBeGreaterThan(1);
+    expect(ks.every((k) => k === 160)).toBe(true);
+  });
+
+  it('the no-match hint names the option that matched nothing', () => {
+    const servoHint = parse('G1 X1 F600\n', SERVO).header.warnings.find((w) => w.code === 'pen-state-no-match');
+    const zHint = parse('G1 X1 F600\n', Z).header.warnings.find((w) => w.code === 'pen-state-no-match');
+    expect(servoHint?.message).toContain('pen.servo');
+    expect(zHint?.message).toContain('pen.z');
+  });
+
+  it('unconfigured parses never carry a pen hint', () => {
+    expect(warningCodes(parse('G1 X1 F600\n'))).not.toContain('pen-state-no-match');
+  });
+});
+
+describe('pen option validation: unknown keys inside servo / z', () => {
+  for (const [label, pen] of [
+    ['servo with an unknown key', { servo: { downAngles: [20, 40], downAngle: 3 } }],
+    ['z with an unknown key', { z: { downAtOrBelow: 0, below: 1 } }]
+  ] as [string, unknown][]) {
+    it(`${label} throws E_PARSE_OPTION`, () => {
+      expect(() => parse('G1 X1\n', pen)).toThrow(ParseOptionError);
+    });
+  }
+});
+
+describe('Z rule needs a commanded Z', () => {
+  it('feed moves before any Z word are not pen-down even though the power-on Z (0) is at the threshold', () => {
+    const ir = parse('G1 X10 F600\nG1 X20\n', { z: { downAtOrBelow: 0 } });
+    expect(kinds(ir)).toEqual([2, 2]);
+    expect(caps(ir).penState).toBe('unavailable');
+  });
+});
+
+describe('a rapid never draws, even with the pen down', () => {
+  it('servo: G0 while down is Travel, the next feed move is Cut', () => {
+    expect(kinds(parse('M280 P0 S30\nG0 X10\nG1 X20 F600\n', SERVO))).toEqual([2, 128]);
+  });
+  it('z: G0 along Z0 is Travel, the next feed move is Cut', () => {
+    expect(kinds(parse('G0 Z0\nG0 X10\nG1 X20 F600\n', Z))).toEqual([2, 2, 128]);
   });
 });
