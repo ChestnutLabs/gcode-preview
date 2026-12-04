@@ -355,7 +355,9 @@ Deliberate differences, not drift:
   `null` when the viewer mounts means the default, and a prop set to `null` later leaves the current value (the lens,
   backdrop, theme, view, pixel ratio, interaction quality and cage state do not change). The two exceptions are
   `buildVolume` (`null` removes the plate) and `renderScope` (`null` shows the whole source). On the Web Component the
-  same holds for the properties; `showVolumeCage = null` leaves the cage as it is.
+  same holds for the properties; `showVolumeCage = null` leaves the cage as it is. Using `createModelPreviewController`
+  directly (no adapter) follows the same rule: `null` options mean the default, and `null` passed to a setter
+  (`setView`, `setBackground`, `setTheme`, `setCameraFov` and the rest) is ignored.
 - **Model viewer themes.** Only `background`, the grid and outline fields, `bedSurface` and `contactShadow` apply.
   `theme.background` beats the `background` prop, which is the fallback tier.
 - **2D renderer** (`renderer="2d"`). A flat top-down view: `theme` and the cage are ignored (no-ops). A lens, as a

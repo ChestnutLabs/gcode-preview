@@ -226,19 +226,20 @@ export function createModelPreviewController(options: ModelPreviewControllerOpti
 
   // The plate look and the lens are remembered here (not only in the engine), so a canvas rebind — a
   // StrictMode remount, a replaced canvas — rebuilds the engine with the latest values, not the initial ones.
+  // SDK null rule: null at mount means the default (same as undefined); null after mount keeps the current value.
   if (options.theme !== undefined) resolveTheme(options.theme); // invalid options fail synchronously
-  if (options.cameraFov !== undefined) checkModelFov(options.cameraFov);
+  if (options.cameraFov != null) checkModelFov(options.cameraFov);
   let currentBuildVolume: BuildVolumeDef | null = options.buildVolume ?? null;
-  let currentTheme: Theme | undefined = options.theme;
-  let currentFov: number | undefined = options.cameraFov;
+  let currentTheme: Theme | undefined = options.theme ?? undefined;
+  let currentFov: number | undefined = options.cameraFov ?? undefined;
   let currentCage: boolean = options.showVolumeCage ?? true;
-  if (options.pixelRatio !== undefined) checkModelPixelRatio(options.pixelRatio);
-  let currentPixelRatio: PixelRatioOption | undefined = options.pixelRatio;
+  if (options.pixelRatio != null) checkModelPixelRatio(options.pixelRatio);
+  let currentPixelRatio: PixelRatioOption | undefined = options.pixelRatio ?? undefined;
   // Scope, background and interaction quality are remembered too: the consumer's latest value wins over the
   // initial option when a rebind rebuilds the engine.
-  if (options.renderScope !== undefined) checkRenderScope(options.renderScope);
+  if (options.renderScope != null) checkRenderScope(options.renderScope);
   let currentScope: RenderScope | null = options.renderScope ?? null;
-  let currentBackground: ModelBackground | undefined = options.background;
+  let currentBackground: ModelBackground | undefined = options.background ?? undefined;
   let currentInteraction: 'off' | 'auto' | undefined = options.interactionQuality;
 
   const engineOptions = (): ModelViewerOptions => ({
@@ -251,7 +252,7 @@ export function createModelPreviewController(options: ModelPreviewControllerOpti
     ...(currentScope !== null ? { renderScope: currentScope } : {}),
     ...(options.createRenderer ? { createRenderer: options.createRenderer } : {}),
     ...(options.createControls ? { createControls: options.createControls } : {}),
-    ...(options.autoFrameOnResize !== undefined ? { autoFrameOnResize: options.autoFrameOnResize } : {}),
+    ...(options.autoFrameOnResize != null ? { autoFrameOnResize: options.autoFrameOnResize } : {}),
     ...(currentBuildVolume !== null ? { buildVolume: currentBuildVolume } : {}),
     ...(currentTheme !== undefined ? { theme: currentTheme } : {}),
     showVolumeCage: currentCage,
@@ -391,6 +392,7 @@ export function createModelPreviewController(options: ModelPreviewControllerOpti
       });
     },
     setView(view) {
+      if (view == null) return; // null after mount keeps the current value
       if (engine !== null) engine.setView(view);
       else pendingOps.push((v) => v.setView(view));
     },
@@ -398,10 +400,12 @@ export function createModelPreviewController(options: ModelPreviewControllerOpti
       return engine !== null ? engine.getCameraState() : snapshot.cameraState;
     },
     setCameraState(state) {
+      if (state == null) return; // null after mount keeps the current value
       if (engine !== null) engine.setCameraState(state);
       else pendingOps.push((v) => v.setCameraState(state));
     },
     setBackground(bg) {
+      if (bg == null) return; // null after mount keeps the current value
       currentBackground = bg;
       if (engine !== null) engine.setBackground(bg); // before a bind, engineOptions() carries it
     },
@@ -413,25 +417,30 @@ export function createModelPreviewController(options: ModelPreviewControllerOpti
       }
     },
     setBuildVolumeCage(visible) {
+      if (visible == null) return; // null after mount keeps the current value
       currentCage = visible;
       if (engine !== null) engine.setBuildVolumeCage(visible);
     },
     setTheme(theme) {
+      if (theme == null) return; // null after mount keeps the current value
       resolveTheme(theme); // synchronous RangeError, before and after a canvas binds
       currentTheme = theme;
       if (engine !== null) engine.setTheme(theme);
     },
     setCameraFov(deg) {
+      if (deg == null) return; // null after mount keeps the current value
       checkModelFov(deg);
       currentFov = deg;
       if (engine !== null) engine.setCameraFov(deg);
     },
     setPixelRatio(ratio) {
+      if (ratio == null) return; // null after mount keeps the current value
       checkModelPixelRatio(ratio);
       currentPixelRatio = ratio;
       if (engine !== null) engine.setPixelRatio(ratio);
     },
     setInteractionQuality(mode) {
+      if (mode == null) return; // null after mount keeps the current value
       currentInteraction = mode;
       if (engine !== null) engine.setInteractionQuality(mode);
     },
