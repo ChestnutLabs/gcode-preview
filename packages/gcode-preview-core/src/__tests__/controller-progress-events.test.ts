@@ -177,6 +177,50 @@ describe('progressStaleAfterMs: the opt-in internal tick', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('a listener that disposes during observeProgress leaves no timer behind and nothing throws later', async () => {
+    const { controller } = await make({ progressStaleAfterMs: 1000, progressClock: () => 0 });
+    controller.onEvent((e) => {
+      if (e.type === 'mapped-progress') controller.dispose();
+    });
+    const returned = controller.observeProgress(obs(0));
+    expect(returned).not.toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(() => vi.advanceTimersByTime(10_000)).not.toThrow();
+  });
+
+  it('a parse that fails still stops a live tick', async () => {
+    const { controller } = await make({ progressStaleAfterMs: 1000, progressClock: () => 0 });
+    controller.observeProgress(obs(0));
+    expect(vi.getTimerCount()).toBe(1);
+    await controller.parse(null as never).catch(() => undefined);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(10_000);
+    expect(vi.getTimerCount()).toBe(0);
+    controller.dispose();
+  });
+
+  it('a parse that is cancelled still stops a live tick (no swap happens on that path)', async () => {
+    const { controller } = await make({ progressStaleAfterMs: 1000, progressClock: () => 0 });
+    controller.observeProgress(obs(0));
+    expect(vi.getTimerCount()).toBe(1);
+    const p = controller.parse(new Uint8Array(2_000));
+    controller.cancel();
+    await p.catch(() => undefined);
+    expect(vi.getTimerCount()).toBe(0);
+    controller.dispose();
+  });
+
+  it('a parse superseded by a newer one still stops a live tick', async () => {
+    const { controller } = await make({ progressStaleAfterMs: 1000, progressClock: () => 0 });
+    controller.observeProgress(obs(0));
+    const first = controller.parse(new Uint8Array(2_000));
+    const second = controller.parse(null as never); // supersedes `first`, then fails: no swap anywhere
+    controller.observeProgress(obs(0)); // a tick on the old mapper while both are pending
+    await Promise.all([first.catch(() => undefined), second.catch(() => undefined)]);
+    expect(vi.getTimerCount()).toBe(0);
+    controller.dispose();
+  });
+
   it('does not tick into a parse that replaced the mapper (no stray events after clearProgress)', async () => {
     const { controller, events } = await make({ progressStaleAfterMs: 1000, progressClock: () => 0 });
     controller.observeProgress(obs(0));

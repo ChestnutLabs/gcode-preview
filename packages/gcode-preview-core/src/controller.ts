@@ -763,7 +763,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
    * against this observation first; a mismatch keeps the tick off and records a disclosure instead.
    */
   function startProgressTick(obs: ProgressObservation, owner: ProgressMapper): void {
-    // (No `disposed` check: dispose() clears the mapper, so observeProgress never gets here after it.)
+    // (observeProgress returns before this when a listener disposed the controller.)
     if (progressStaleAfterMs === undefined || progressTimer !== null) return;
     const skew = progressClock() - obs.timestampMs;
     if (!(skew >= -PROGRESS_CLOCK_SKEW_MS && skew <= PROGRESS_CLOCK_MAX_AGE_MS)) {
@@ -983,9 +983,9 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
       lastIR = result.ir;
       lastMetadata = result.metadata;
       lastMachine = result.metadata?.machine;
-      // An observation that arrived during this parse started a tick owned by the OLD mapper; if it stayed,
-      // the first observation on the new mapper would find a timer and not start one, and the old timer
-      // would then stop itself (owner mismatch), leaving the new mapper without a tick.
+      // An observation that arrived during this parse started a tick bound to the OLD mapper. Stop it before
+      // the swap: left running it would keep ticking the old mapper, and the first observation on the new
+      // mapper would find a timer and not start one.
       stopProgressTick();
       mapper = createProgressMapper(
         result.ir,
@@ -1239,6 +1239,9 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
       if (mapper === null) return null;
       const mapped = mapper.observe(obs);
       publishProgress(mapped);
+      // A listener can dispose() synchronously (a Web Component calling el.remove()); dispose() cleared the
+      // mapper and stopped the tick, so starting one now would leave an orphan timer.
+      if (disposed) return mapped;
       // A running tick has no clock to check a stamp-less observation against, and the mapper stops going
       // stale without a timestamp: end the tick (a later valid observation restarts it).
       if (!Number.isFinite(obs.timestampMs)) stopProgressTick();
