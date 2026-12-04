@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { parseGcodeToIR, type ParseOptions } from '../parse';
-import { interpretOWordProgram, type FlowHost } from '../rs274-flow';
+import { createProgramBudget, interpretOWordProgram, type FlowHost } from '../rs274-flow';
 
 /** Absolute x/y/z of every segment end plus the warning codes. */
 function run(gcode: string, opts?: ParseOptions) {
@@ -486,7 +486,7 @@ describe('interpretOWordProgram with a hand-written host', () => {
     pushScope: () => undefined,
     popScope: () => undefined,
     warn: () => undefined,
-    maxProgramIterations: 1000,
+    budget: createProgramBudget(1000),
     maxCallDepth: 50,
     ...over
   });

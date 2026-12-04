@@ -50,7 +50,14 @@ import {
   scanParenComments,
   stripParenComments
 } from './rs274.js';
-import { RS274_FLOW_WARN, interpretOWordProgram, programUsesOWords, type FlowLine } from './rs274-flow.js';
+import {
+  RS274_FLOW_WARN,
+  createProgramBudget,
+  drawFromBudget,
+  interpretOWordProgram,
+  programUsesOWords,
+  type FlowLine
+} from './rs274-flow.js';
 
 export interface ParseLimits {
   maxInputBytes: number;
@@ -61,8 +68,10 @@ export interface ParseLimits {
   /**
    * Total loop work across an RS274NGC O-word program (DD-017 §4.5, Phase 2). Charged per loop pass and
    * per statement executed inside a loop body; exceeding it stops the program with a partial IR and a
-   * `rs274-iteration-limit` disclosure, so a hostile `o while [1]` wastes only bounded CPU. Irrelevant to
-   * FDM / non-parametric input, which never enters the interpreter.
+   * `rs274-iteration-limit` disclosure, so a hostile `o while [1]` wastes only bounded CPU. Canned-cycle `L`
+   * repeats draw from the same total, one unit per repeat (#598): a cycle whose `L` is more than what is left
+   * repeats only that many times (at least once) and discloses `canned-cycle-repeat-limit`. Irrelevant to
+   * FDM input without `L` repeats or O-words.
    */
   maxProgramIterations: number;
   /**
@@ -417,6 +426,8 @@ export interface Engine {
 /** Internal: build an engine over decoded text (streaming passes '' and feeds lines itself). */
 export function createEngine(input: string | Uint8Array, opts: ParseOptions): Engine {
   const limits = resolveParseLimits(opts.limits);
+  // ONE iteration budget per parse (DD-017 §4.5, #598): O-word loop work and canned-cycle L repeats draw from it.
+  const programBudget = createProgramBudget(limits.maxProgramIterations);
   const tolerance = opts.minLayerThreshold ?? LAYER_TOLERANCE;
   const text = typeof input === 'string' ? input : new TextDecoder().decode(input);
   let byteLength = typeof input === 'string' ? text.length : input.byteLength;
@@ -1012,18 +1023,24 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
   // ended at, so under G91 the X/Y increment steps along a row of holes and under G90 the hole is repeated in
   // place. Absent → 1. An L that is not a positive integer (0, negative, a fraction, NaN) draws once and warns
   // (`canned-cycle-bad-repeat`, deduped by code). The planes are NOT re-derived per repeat (the clear Z is
-  // fixed when the block starts). The repeat count is bounded by `maxProgramIterations` (DD-017), independent
-  // of how many segments a hole emits, and disclosed (`canned-cycle-repeat-limit`) when it bites.
+  // fixed when the block starts). Each repeat draws one unit from the program budget (`maxProgramIterations`,
+  // shared with O-word loops, DD-017 §4.5, #598), independent of how many segments a hole emits; a block always
+  // runs at least once, and a clamp is disclosed (`canned-cycle-repeat-limit`).
   const runCannedCycle = (p: Record<string, number>): boolean => {
     const l = p.l;
     let repeats = 1;
     if (l !== undefined) {
       if (Number.isInteger(l) && l >= 1) {
-        repeats = Math.min(l, limits.maxProgramIterations);
+        // Never negative here: only the interpreter's stopping charge takes `used` past `limit`, and that
+        // halts the program before any later line (so any cycle) runs.
+        const left = programBudget.limit - programBudget.used;
+        const granted = drawFromBudget(programBudget, l);
+        repeats = Math.max(granted, 1);
         if (repeats < l) {
           warn(
             'canned-cycle-repeat-limit',
-            `L${l} exceeds the program iteration limit ${limits.maxProgramIterations}; the cycle repeats ${repeats} times.`,
+            `L${l} exceeds the program iteration budget (limit ${programBudget.limit}, ${left === 0 ? 'none' : left} left); ` +
+              `the cycle ${repeats === 1 ? 'runs once' : `repeats ${repeats} times`}.`,
             currentSrcByte
           );
         }
@@ -1480,7 +1497,7 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
       pushScope: (args) => rs274.pushScope(args),
       popScope: () => rs274.popScope(),
       warn,
-      maxProgramIterations: limits.maxProgramIterations,
+      budget: programBudget,
       maxCallDepth: limits.maxCallDepth
     });
     if (degraded) rs274.degraded = true;
