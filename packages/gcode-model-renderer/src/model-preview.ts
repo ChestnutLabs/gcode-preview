@@ -469,6 +469,8 @@ export function createModelPreviewController(options: ModelPreviewControllerOpti
     for (const w of pendingSourceWaiters.splice(0, pendingSourceWaiters.length)) {
       w.reject(new Error('E_MODEL_PREVIEW_DISPOSED'));
     }
+    // A load still in flight never reports `ready` (the engine drops it, #607): `loading` must not stay true.
+    if (snapshot.loading) mutate({ loading: false });
   }
 
   return {
