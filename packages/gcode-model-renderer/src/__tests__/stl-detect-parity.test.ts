@@ -36,7 +36,7 @@ const DELTAS = [-3, -2, -1, 0, 1, 2, 50, 100];
 // A header with no "solid" in its first five offsets takes the loader's binary path at any size >= 84 + 50n - 2.
 const NON_SOLID = ['binary-exp'];
 // "solid" at offset 0..4 (a BOM or spaces may precede it): binary ONLY at exactly 84 + 50n.
-const SOLID = ['solid binary', '﻿solid x', 'xsolid', '   solid'];
+const SOLID = ['solid binary', '﻿solid x', 'xsolid', '   solid', '    solid']; // the last has "solid" at byte offset 4, the highest the loader accepts
 
 describe('detectPreviewKind agrees with parseStl on binary vs ASCII STL', () => {
   for (const header of NON_SOLID) {

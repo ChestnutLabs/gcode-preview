@@ -118,6 +118,12 @@ describe('detectPreviewKind: plain files', () => {
     expect((await detectPreviewKind('a.stl', bytes)).evidence.model?.format).toBe('stl-ascii');
   });
 
+  it('"solid" at byte offset 4 (the highest accepted) is an ASCII STL, by bytes and by hint', async () => {
+    const bytes = enc.encode('    solid x');
+    expect((await detectPreviewKind('a.dat', bytes)).evidence).toEqual({ model: { format: 'stl-ascii' } });
+    expect(previewHint('a.dat', bytes)).toBe('model');
+  });
+
   it('"solid" at offset 5 is not an STL', async () => {
     expect((await detectPreviewKind('a.txt', enc.encode('12345solid'))).kind).toBeNull();
   });
