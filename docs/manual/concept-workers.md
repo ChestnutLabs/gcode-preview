@@ -76,9 +76,11 @@ import { createInlineGeometryWorker } from '@chestnutlabs/gcode-renderer-three/i
 // a controller: rendererOptions: { createGeometryWorker: createInlineGeometryWorker }
 ```
 
-It carries the worker as a small string (about 3.4 KB). The worker is a `blob:` URL, so a page with a
+It carries the worker as a small string (about 3.3 KB). The worker is a `blob:` URL, so a page with a
 Content-Security-Policy needs `worker-src blob:`, or `blob:` in the `child-src` / `script-src` fallback. Without it,
-`createInlineGeometryWorker` throws `WorkerUnavailableError` (`code: 'E_WORKER_UNAVAILABLE'`) and the renderer falls back to the main-thread build above. To ship the worker file yourself, import
+`createInlineGeometryWorker` may throw `WorkerUnavailableError` (`code: 'E_WORKER_UNAVAILABLE'`), or the worker may fail
+asynchronously (browsers check the CSP when the worker script is fetched, after the constructor returns). Either way the
+renderer falls back to the main-thread build above. To ship the worker file yourself, import
 `@chestnutlabs/gcode-renderer-three/geometry-worker`.
 
 ## Rendering performance

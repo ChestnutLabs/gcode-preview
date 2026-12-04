@@ -222,6 +222,43 @@ describe('DD-028 renderer pool wiring', () => {
     serial.dispose();
   });
 
+  it('createInlineGeometryWorker whose worker fails ASYNCHRONOUSLY (CSP enforced at script fetch) degrades to serial tubes and revokes every blob URL (#612c)', async () => {
+    // The constructor returns; the browser then refuses the worker script and fires an error event instead of throwing.
+    const revoked: string[] = [];
+    let n = 0;
+    vi.stubGlobal(
+      'Worker',
+      class {
+        onerror: ((e: unknown) => void) | null = null;
+        postMessage(): void {
+          queueMicrotask(() => this.onerror?.(new Event('error')));
+        }
+        terminate(): void {}
+      }
+    );
+    vi.stubGlobal('URL', {
+      createObjectURL: () => `blob:async-${++n}`,
+      revokeObjectURL: (u: string) => revoked.push(u)
+    });
+    const failed = makeRenderer({ concurrency: 2, workerFactory: createInlineGeometryWorker });
+    failed.setIR(makeTubeIR(6, 800));
+    await settle();
+    const serial = makeRenderer({ concurrency: 'off' });
+    serial.setIR(makeTubeIR(6, 800));
+    await settle();
+
+    const stats = failed.getRenderStats();
+    expect(stats?.buildParallelism).toBe('main');
+    expect(stats?.geometryMode).toBe('tubes');
+    expect(stats?.disclosures.some((d) => /pool→serial-tubes/.test(d))).toBe(true);
+    expect(failed.chunkMeshes.length).toBe(serial.chunkMeshes.length);
+    expect(tubeVertexTotal(failed)).toBe(tubeVertexTotal(serial));
+    failed.dispose();
+    vi.unstubAllGlobals();
+    expect([...revoked].sort()).toEqual(['blob:async-1', 'blob:async-2']);
+    serial.dispose();
+  });
+
   it("'auto' engages the pool once the cost estimate crosses the threshold", async () => {
     // ~80k extrude segments — over the render-cost engage threshold (DD-028 D4), so 'auto' fans out.
     const big = makeRenderer({ concurrency: 'auto' });

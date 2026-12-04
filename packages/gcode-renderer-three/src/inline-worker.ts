@@ -4,12 +4,13 @@
  *
  * {@link createBrowserGeometryWorker} (the default in a browser) points a Worker at a sibling file, which only
  * Vite and webpack 5 emit; esbuild, plain Rollup and most hand-rolled pipelines leave the URL unresolved and the
- * worker 404s. This factory instead builds the worker from a bundled source string (about 5 KB: the geometry
+ * worker 404s. This factory instead builds the worker from a bundled source string (about 3.3 KB: the geometry
  * kernel has no `three` and no other dependency), so it works in any bundler, or none.
  *
  * CSP: the worker is a `blob:` URL, so a page that sets `worker-src` (or `child-src` / `script-src` as the
- * fallback) must allow `blob:`. A page that blocks it makes {@link createInlineGeometryWorker} throw (or the
- * worker fail to start); the renderer then builds the tubes serially, with a `pool→serial-tubes` disclosure.
+ * fallback) must allow `blob:`. A page that blocks it may make {@link createInlineGeometryWorker} throw `E_WORKER_UNAVAILABLE`,
+ * or may let the worker fail asynchronously (browsers enforce CSP when the worker script is fetched, after the
+ * constructor returns); either way the renderer builds the tubes serially, with a `pool→serial-tubes` disclosure.
  *
  * This is not the default and lives on its own subpath so the string stays out of every other bundle.
  */
