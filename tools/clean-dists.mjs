@@ -63,7 +63,8 @@ export function findLinks(p, lstat = fs.lstatSync, readdir = fs.readdirSync) {
  * real directories (no link), and the dist must still resolve to `expected` (its real path at planning time).
  * Returns a problem string, or null when it is safe. rmSync does not follow a link that IS the target, but it
  * DOES resolve one in a parent path, so a parent swapped for a junction after planning would redirect it.
- * This narrows that window to the gap between this check and the rm; only handle-based deletes could close it.
+ * This narrows that window to the gap between this check and the rm (on POSIX, the rm's own duration too); only
+ * handle-based deletes could close it.
  */
 export function recheck(dist, expected, { lstat = fs.lstatSync, realpath = fs.realpathSync.native } = {}) {
   const pkgDir = path.dirname(dist);

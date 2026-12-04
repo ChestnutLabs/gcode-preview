@@ -289,6 +289,37 @@ describe('clean-dists: a change between planning and deletion', () => {
   });
 });
 
+describe('clean-dists: a root reached through a link', () => {
+  // A junctioned or subst home, macOS /var → /private/var, or git reporting a logical path: the root path has a
+  // link ancestor above packages/. That is not a link under packages/, so it must clean normally.
+  it('deletes every dist when git and self name the root through a junction ancestor', () => {
+    const a = pkg('a');
+    const b = pkg('b');
+    const via = path.join(tmp, 'via');
+    link(root, via);
+    try {
+      const rmCalls = [];
+      const r = run([], {
+        cwd: via,
+        self: via,
+        git: () => ({ status: 0, stdout: `${via}\n` }),
+        rm: (p, o) => {
+          rmCalls.push(p);
+          fs.rmSync(p, o);
+        }
+      });
+      expect(r.errs).toBe('');
+      expect(r.status).toBe(0);
+      expect(rmCalls).toEqual([path.join(via, 'packages', 'a', 'dist'), path.join(via, 'packages', 'b', 'dist')]);
+      expect(exists(a, 'dist')).toBe(false);
+      expect(exists(b, 'dist')).toBe(false);
+      expect(exists(a, 'src', 'index.ts')).toBe(true);
+    } finally {
+      unlinkOnly(via);
+    }
+  });
+});
+
 describe('clean-dists: lstat errors', () => {
   it('an lstat error on a dist other than ENOENT throws, and nothing is deleted', () => {
     const a = pkg('a');
