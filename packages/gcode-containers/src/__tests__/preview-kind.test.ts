@@ -399,6 +399,35 @@ describe('detectPreviewKind: caps and hostile archives', () => {
     ]);
   });
 
+  it('a central directory that starts EXACTLY at the tail window is read from the tail, uncapped by maxMetadataBytes', async () => {
+    const entries = [
+      { name: 'Metadata/plate_1.gcode', data: 'G1\n', deflate: true },
+      { name: '3D/3dmodel.model', data: MODEL, deflate: true }
+    ];
+    const probe = buildZip(entries);
+    // Pad between the directory and the EOCD so the directory starts at exactly size - 65558 (64 KiB + 22).
+    const gap = new Uint8Array(65558 - probe.cdSize - 22);
+    const built = buildZip(entries, { gapBeforeEocd: gap });
+    expect(built.bytes.length - built.cdOffset).toBe(65558);
+    // The 65 558-byte region exceeds a 50 000-byte cap, but it is the tail window, which is always read.
+    const r = await detectPreviewKind('x.gcode.3mf', blobOf(built.bytes), { limits: { maxMetadataBytes: 50_000 } });
+    expect(r).toEqual({
+      kind: 'toolpath',
+      evidence: { toolpath: { format: 'gcode-3mf', plates: 1 }, model: { format: '3mf', part: '3d/3dmodel.model' } },
+      via: 'archive',
+      warnings: []
+    });
+    // One byte earlier it IS a spill and the cap applies.
+    const spill = buildZip(entries, { gapBeforeEocd: new Uint8Array(gap.length + 1) });
+    const capped = await detectPreviewKind('x.gcode.3mf', blobOf(spill.bytes), {
+      limits: { maxMetadataBytes: 50_000 }
+    });
+    expect(capped.kind).toBeNull();
+    expect(capped.warnings[0].message).toBe(
+      'E_CONTAINER_LIMIT_EXPANDED: central directory region of 65559 B exceeds maxMetadataBytes (50000)'
+    );
+  });
+
   it('a Blob read touches only the head and the tail, never the middle', async () => {
     const payload = 'G1 X1\n'.repeat(60000); // ~360 KB deflates small, but make it stored-size relevant
     const bytes = buildZip([

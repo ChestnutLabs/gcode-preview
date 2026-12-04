@@ -91,7 +91,8 @@ const startsWith = (b: Uint8Array, magic: number[]): boolean => magic.every((m, 
  * word, and trailing bytes are fine). An empty file (`n` = 0) does not count: it would match any 84-byte file.
  */
 function isBinaryStl(head: Uint8Array, size: number): boolean {
-  // A head shorter than 84 bytes reads its missing count bytes as undefined, so n is 0 and the next line refuses it.
+  // A file shorter than 84 bytes has a partial count (bytes past the end read as undefined, i.e. 0), so n may be
+  // non-zero for sizes 81-83. The size check below still refuses it: 84 + 50n - 2 >= 132 is more than any such size.
   const n = (head[80] | (head[81] << 8) | (head[82] << 16) | (head[83] << 24)) >>> 0;
   if (n === 0) return false;
   const full = STL_HEADER + STL_TRIANGLE * n;
