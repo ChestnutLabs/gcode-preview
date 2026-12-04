@@ -465,6 +465,42 @@ export function runBehavioralSuite(name: string, api: TestApi, rawHarness: Adapt
       await a.dispose();
     });
 
+    it("a warning's params reach the parse-complete (ready) event unchanged (Warning.params)", async () => {
+      const withWarning = (): ToolpathIR => {
+        const ir = makeTestIR();
+        ir.header.warnings.push({
+          code: 'unsupported-command',
+          message: "unsupported command 'm701' preserved as metadata",
+          severity: 'warn',
+          srcByte: 10,
+          count: 2,
+          params: { command: 'm701' }
+        });
+        return ir;
+      };
+      const a = await harness.create({ createWorker: () => new SuiteStubWorker(undefined, withWarning) });
+      const events: PreviewEvent[] = [];
+      a.onEvent((e) => events.push(e));
+      await a.parse(new Uint8Array(1_000));
+      await a.settle();
+      const done = events.find(
+        (e): e is Extract<PreviewEvent, { type: 'parse-complete' }> => e.type === 'parse-complete'
+      );
+      if (!done) throw new Error('no parse-complete event emitted');
+      // The portable Matchers have no deep equality: compare the exact JSON (keys, order and values).
+      expect(JSON.stringify(done.warnings.find((w) => w.code === 'unsupported-command'))).toBe(
+        JSON.stringify({
+          code: 'unsupported-command',
+          message: "unsupported command 'm701' preserved as metadata",
+          severity: 'warn',
+          srcByte: 10,
+          count: 2,
+          params: { command: 'm701' }
+        })
+      );
+      await a.dispose();
+    });
+
     it('camera preset views + state round-trip reach the renderer (#268)', async () => {
       const a = await harness.create();
       await a.parse(new Uint8Array(1_000));

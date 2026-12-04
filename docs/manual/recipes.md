@@ -95,6 +95,37 @@ handle. A warning means part of the file was drawn differently from what it says
 whose radius is too small for its endpoints; the arc and canned-cycle codes are listed in the
 [motion coverage reference](../compatibility/gcode-motion-coverage.md#moves-drawn-differently-from-what-was-written).
 
+Each warning has an English `message`. To write your own (for example, translated) text, read its `params`:
+the numbers and names in the message, keyed by name. Only the codes below carry `params`. A code that
+repeats is reported once: `params` describe its first occurrence, and `count` says how many there were.
+
+```ts
+import type { Warning } from '@chestnutlabs/toolpath-core';
+
+function describeWarning(w: Warning): string {
+  if (w.code === 'unsupported-command' && w.params) {
+    return t('unsupported-command', { command: w.params.command, times: w.count ?? 1 }); // your i18n
+  }
+  return w.message;
+}
+```
+
+<!-- warning-params:start (checked against WARNING_PARAM_KEYS in @chestnutlabs/toolpath-core) -->
+| Code | `params` |
+| --- | --- |
+| `canned-cycle-repeat-limit` | `l`, `limit`, `left`, `repeats` |
+| `layers-partially-inferred` | `paths` |
+| `line-too-long` | `length`, `limit` |
+| `pen-state-conflict` | `trigger` |
+| `unsupported-command` | `command` |
+<!-- warning-params:end -->
+
+What each key means: `l` is the cycle's L word, `limit` the configured limit (`maxProgramIterations`,
+`maxLineLength`), `left` the iteration budget left before that cycle, `repeats` how many times it ran,
+`paths` how many paths were not in the layer index, `length` the skipped line's length in characters,
+`trigger` what showed the file is not a pen plotter (`'fdm'` or `'spindle'`), and `command` the command
+word as the parser read it, lower-cased (`m701`).
+
 ## `.gcode.3mf` multi-plate
 
 `.gcode.3mf` containers can hold several sliced plates. Select one with `parseOptions.plate`:

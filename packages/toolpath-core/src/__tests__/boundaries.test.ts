@@ -66,6 +66,7 @@ describe('package boundaries (DD-002 §5)', () => {
       'MoveKind',
       'PROGRESS_OBSERVATION_VERSION',
       'ToolpathIRBuilder',
+      'WARNING_PARAM_KEYS',
       'buildSourceIndex',
       'buildSourceLineIndex',
       'byteRangeOfLine',
