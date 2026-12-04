@@ -34,6 +34,13 @@ describe('WARNING_PARAM_KEYS', () => {
     });
   });
 
+  it('is frozen, the table and every key list', () => {
+    expect(Object.isFrozen(WARNING_PARAM_KEYS)).toBe(true);
+    for (const [code, keys] of Object.entries(WARNING_PARAM_KEYS)) {
+      expect([code, Object.isFrozen(keys)]).toEqual([code, true]);
+    }
+  });
+
   it('the manual table in recipes.md matches it exactly', () => {
     const table = docsTable(readFileSync(RECIPES, 'utf8'));
     expect(Object.keys(table).length).toBeGreaterThan(0);
@@ -42,7 +49,8 @@ describe('WARNING_PARAM_KEYS', () => {
   });
 
   it('the table parser reads a row and ignores everything outside the markers', () => {
-    const md = '| `x-y` | `a` |\n<!-- warning-params:start -->\n| Code | `params` |\n| --- | --- |\n| `a-b` | `c`, `d` |\n<!-- warning-params:end -->\n| `z` | `q` |';
+    const md =
+      '| `x-y` | `a` |\n<!-- warning-params:start -->\n| Code | `params` |\n| --- | --- |\n| `a-b` | `c`, `d` |\n<!-- warning-params:end -->\n| `z` | `q` |';
     expect(docsTable(md)).toEqual({ 'a-b': ['c', 'd'] });
     expect(() => docsTable('no markers')).toThrow('markers missing');
   });

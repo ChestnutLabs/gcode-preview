@@ -6,6 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import { WARNING_PARAM_KEYS, type Warning } from '@chestnutlabs/toolpath-core';
 import { parseGcodeToIR, type ParseOptions } from '../index';
+import { createWorkerHandler } from '../worker-core';
+import { GcodeParseSession, type WorkerLike } from '../session';
+import type { WorkerRequest } from '../protocol';
 
 const PEN_Z = { pen: { z: { downAtOrBelow: 0.2 } } } as ParseOptions;
 const BUDGET_4 = { limits: { maxProgramIterations: 4 } } as ParseOptions;
@@ -61,7 +64,11 @@ describe('Warning.params', () => {
     const w = one('G1 X1 E1\nM701\nM702\nM701\n', 'unsupported-command');
     expect(w.params).toEqual({ command: 'm701' });
     expect(w.count).toBe(3);
-    const l = one('G1 X1 E1\nG1 X2 ; ' + 'y'.repeat(30) + '\nG1 X3 ; ' + 'z'.repeat(60) + '\n', 'line-too-long', LINE_30);
+    const l = one(
+      'G1 X1 E1\nG1 X2 ; ' + 'y'.repeat(30) + '\nG1 X3 ; ' + 'z'.repeat(60) + '\n',
+      'line-too-long',
+      LINE_30
+    );
     expect(l.params).toEqual({ length: 38, limit: 30 });
     expect(l.count).toBe(2);
   });
@@ -70,6 +77,11 @@ describe('Warning.params', () => {
     // 300 digits on the line, 25 characters in the param: String(number) bounds it.
     const w = one(`G1 X1 E1\nM-${'1'.repeat(300)}\n`, 'unsupported-command');
     expect(w.params).toEqual({ command: 'm-1.1111111111111112e+299' });
+    // A word that isn't a number (multibyte, control character) is no command at all, so it never reaches params.
+    for (const word of ['M6é', 'M6\u0007', 'M\u{1F600}']) {
+      const ws = warningsOf(`G1 X1 E1\n${word}\n`).filter((x) => x.code === 'unsupported-command');
+      expect([word, ws]).toEqual([word, []]);
+    }
   });
 
   it('a code outside the table has no params key at all', () => {
@@ -77,9 +89,27 @@ describe('Warning.params', () => {
     expect('params' in w).toBe(false);
   });
 
-  it('params survive structured clone (the worker boundary)', () => {
-    const ws = warningsOf('G1 X1 E1\nM701\n');
-    expect(ws.some((w) => w.params !== undefined)).toBe(true);
-    expect(structuredClone(ws)).toEqual(ws);
+  it('params survive the real worker message path (createWorkerHandler + structured clone both ways)', async () => {
+    const w: WorkerLike = { onmessage: null, onerror: null, postMessage: () => undefined, terminate: () => undefined };
+    // Every message crosses structuredClone, as postMessage does between threads.
+    const handler = createWorkerHandler((msg) => {
+      const cloned = structuredClone(msg);
+      void Promise.resolve().then(() => w.onmessage?.({ data: cloned }));
+    });
+    w.postMessage = (m: unknown) => handler(structuredClone(m) as WorkerRequest);
+    const session = new GcodeParseSession({ worker: () => w });
+    try {
+      const r = await session.parse('G1 X1 E1\nM701\nM701\n', { partialPreview: false });
+      expect(r.ir.header.warnings.find((x) => x.code === 'unsupported-command')).toEqual({
+        code: 'unsupported-command',
+        message: "unsupported command 'm701' preserved as metadata",
+        severity: 'warn',
+        srcByte: 9,
+        count: 2,
+        params: { command: 'm701' }
+      });
+    } finally {
+      session.dispose();
+    }
   });
 });

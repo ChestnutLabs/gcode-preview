@@ -106,13 +106,14 @@ export interface Warning {
  * - `line-too-long`: `length` (the line's length in characters), `limit` (`maxLineLength`).
  * - `layers-partially-inferred`: `paths` (paths not in the layer index).
  */
-export const WARNING_PARAM_KEYS: Readonly<Record<string, readonly string[]>> = {
-  'canned-cycle-repeat-limit': ['l', 'limit', 'left', 'repeats'],
-  'unsupported-command': ['command'],
-  'pen-state-conflict': ['trigger'],
-  'line-too-long': ['length', 'limit'],
-  'layers-partially-inferred': ['paths']
-};
+export const WARNING_PARAM_KEYS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  // Frozen at runtime too: one shared table, so a consumer's write can't change what the guards compare against.
+  'canned-cycle-repeat-limit': Object.freeze(['l', 'limit', 'left', 'repeats']),
+  'unsupported-command': Object.freeze(['command']),
+  'pen-state-conflict': Object.freeze(['trigger']),
+  'line-too-long': Object.freeze(['length', 'limit']),
+  'layers-partially-inferred': Object.freeze(['paths'])
+});
 
 export interface DialectDecision {
   id: string;
