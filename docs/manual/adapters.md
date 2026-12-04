@@ -321,6 +321,11 @@ Deliberate differences, not drift:
   removes the plate. On the toolpath viewer it does nothing: the current plate stays, also after a volume was set,
   and a bed found in a later file is reported (`machine-geometry-discovered`) but not applied. The toolpath renderer
   has no "remove the plate" operation. Before any volume is set, `buildVolume: null` there lets a file's bed apply.
+- **`null` on the model viewer's props.** The same rule as the toolpath viewer, on all four adapters: a prop that is
+  `null` when the viewer mounts means the default, and a prop set to `null` later leaves the current value (the lens,
+  backdrop, theme, view, pixel ratio, interaction quality and cage state do not change). The two exceptions are
+  `buildVolume` (`null` removes the plate) and `renderScope` (`null` shows the whole source). On the Web Component the
+  same holds for the properties; `showVolumeCage = null` leaves the cage as it is.
 - **Model viewer themes.** Only `background`, the grid and outline fields, `bedSurface` and `contactShadow` apply.
   `theme.background` beats the `background` prop, which is the fallback tier.
 - **2D renderer** (`renderer="2d"`). A flat top-down view: `theme` and the cage are ignored (no-ops). A lens, as a
