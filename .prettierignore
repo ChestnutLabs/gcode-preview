@@ -6,3 +6,4 @@ dist
 *.min.css
 *.svelte
 docs-site
+packages/gcode-renderer-three/src/geometry-worker-source.ts

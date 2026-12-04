@@ -39,6 +39,14 @@
     "./lite": {
       "types": "./dist/lite.d.ts",
       "import": "./dist/lite.js"
+    },
+    "./inline-worker": {
+      "types": "./dist/inline-worker.d.ts",
+      "import": "./dist/inline-worker.js"
+    },
+    "./geometry-worker": {
+      "types": "./dist/geometry-worker.d.ts",
+      "import": "./dist/geometry-worker.js"
     }
   },
   "files": [

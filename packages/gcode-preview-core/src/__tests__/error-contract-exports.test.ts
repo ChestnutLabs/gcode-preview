@@ -20,6 +20,6 @@ describe('core re-exports the error contract (#611)', () => {
       category: 'encrypted',
       inputRefusal: true
     });
-    expect(core.ERROR_CODES.length).toBe(61);
+    expect(core.ERROR_CODES.length).toBe(62);
   });
 });

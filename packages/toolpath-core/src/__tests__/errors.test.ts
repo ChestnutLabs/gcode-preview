@@ -143,7 +143,8 @@ describe('classifyError (#611)', () => {
       E_UNKNOWN: 'fault',
       E_WORKER_CRASHED: 'fault',
       E_WORKER_CREATE_FAILED: 'fault',
-      E_WORKER_TERMINATED: 'fault'
+      E_WORKER_TERMINATED: 'fault',
+      E_WORKER_UNAVAILABLE: 'fault'
     });
   });
 
@@ -154,6 +155,6 @@ describe('classifyError (#611)', () => {
 
   it('ERROR_CODES lists exactly the keys of the category map, sorted', () => {
     expect([...ERROR_CODES]).toEqual(Object.keys(ERROR_CODE_CATEGORY).sort());
-    expect(ERROR_CODES.length).toBe(61);
+    expect(ERROR_CODES.length).toBe(62);
   });
 });
