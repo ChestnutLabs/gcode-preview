@@ -45,6 +45,8 @@ runComponentConformanceSuite(
           scrub: opts.scrub,
           scrubTime: opts.scrubTime,
           layerRange: opts.layerRange,
+          progressStaleAfterMs: opts.progressStaleAfterMs,
+          progressClock: opts.progressClock,
           createWorker: () => new SuiteStubWorker(undefined, opts.ir),
           rendererOptions: {
             createRenderer: opts.createGL ?? (() => makeSuiteStubGL(canvas)),
@@ -59,7 +61,9 @@ runComponentConformanceSuite(
           },
           onRendererUnsupported: (e) => cb.onRendererUnsupported?.(e.feature, e.message),
           onError: (e) => cb.onError?.(e),
-          onParseError: (e) => cb.onParseError?.(e)
+          onParseError: (e) => cb.onParseError?.(e),
+          onRenderStats: (s) => cb.onRenderStats?.(s),
+          onMappedProgress: (p) => cb.onMappedProgress?.(p)
         });
       await act(async () => {
         root = createRoot(host);
@@ -90,6 +94,8 @@ runComponentConformanceSuite(
         },
         firstChunkDrawCount: () => ref.current!.raw.renderer()!.chunkMeshes[0].geometry.drawRange.count,
         controls: () => ref.current!.controls,
+        observeProgress: (obs) => ref.current!.observeProgress(obs),
+        tickProgress: (nowMs) => ref.current!.tickProgress(nowMs),
         settle,
         unmount: async () => {
           await act(async () => root?.unmount());

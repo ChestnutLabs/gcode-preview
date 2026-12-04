@@ -21,14 +21,21 @@ import type {
   ProgressivePreview,
   PreparationStage,
   QualityPolicy,
+  RenderStats,
   Theme,
   TubeOptions
 } from '@chestnutlabs/gcode-renderer-three';
 import type { Confidence, DialectMetadata, DisclosureRecord, Warning } from '@chestnutlabs/toolpath-core';
-import type { FeatureRoleValue, MachineGeometry, ProgressObservation } from '@chestnutlabs/toolpath-core';
+import type {
+  FeatureRoleValue,
+  MachineGeometry,
+  MappedProgress,
+  ProgressObservation
+} from '@chestnutlabs/toolpath-core';
 import type { WireParseOptions, WorkerLike } from '@chestnutlabs/gcode-parser';
 import {
   useGcodePreview,
+  type GcodePreviewHandle,
   type PreviewError,
   type PreviewEvent,
   type RendererMode,
@@ -36,6 +43,14 @@ import {
 } from './use-gcode-preview.js';
 
 export type GcodePreviewSource = Uint8Array | ArrayBuffer | File | null;
+
+/**
+ * What `<GcodePreview>` exposes to a template ref (#614): `ref<GcodePreviewExposed | null>` then
+ * `viewer.value?.preview.controls…`, no cast. Typed from the same handle `useGcodePreview` returns.
+ */
+export interface GcodePreviewExposed {
+  preview: GcodePreviewHandle;
+}
 
 /** The perspective lens every renderer starts with, in degrees (#520: a mount value of 50 asks for nothing). */
 const DEFAULT_LENS = 50;
@@ -97,6 +112,11 @@ export const GcodePreview = defineComponent({
     hiddenFeatureRoles: { type: Array as PropType<FeatureRoleValue[]>, default: undefined },
     /** DD-006 live progress observation; null hides the overlay. */
     progress: { type: Object as PropType<ProgressObservation | null>, default: null },
+    /** DD-006 §5 (#614): opt-in stale tick. Staleness threshold in ms (finite, >= 0); the controller then runs ONE
+     *  internal interval while observations arrive. Unset/null: no timer. Construction-only. */
+    progressStaleAfterMs: { type: Number as PropType<number | null>, default: null },
+    /** The clock the stale tick reads, on the same time base as `progress.timestampMs` (default `Date.now`). Construction-only. */
+    progressClock: { type: Function as PropType<(() => number) | null>, default: null },
     /** Worker factory escape hatch (DD-005 slim/custom entries; D2). Factory form only —
      *  a worker INSTANCE cannot survive re-parse lifecycles the way a factory can. */
     createWorker: {
@@ -144,6 +164,10 @@ export const GcodePreview = defineComponent({
     'machine-geometry-mismatch': (_message: string) => true,
     'machine-geometry-discovered': (_machine: MachineGeometry) => true,
     'progress-presentation-changed': (_e: { mode: string; reason?: string }) => true,
+    /** #614: the render diagnostics snapshot after each build: a frozen snapshot equal to what `controls.getRenderStats()` returns. */
+    'render-stats': (_stats: RenderStats) => true,
+    /** #614: a live-progress observation or stale tick mapped onto the toolpath (DD-006): equal to what `observeProgress`/`tickProgress` return. */
+    'mapped-progress': (_progress: MappedProgress) => true,
     /** The English disclosure text, then the same disclosure as structured `{ code, params }` records (#611). */
     disclosure: (_text: string, _records: readonly DisclosureRecord[]) => true,
     /** #520: the renderer cannot honour a requested setting (e.g. a lens on the 2D renderer); once per request. */
@@ -170,7 +194,9 @@ export const GcodePreview = defineComponent({
         adjacentLayers: props.adjacentLayers,
         ...props.rendererOptions
       },
-      parseDefaults: props.parseOptions
+      parseDefaults: props.parseOptions,
+      progressStaleAfterMs: props.progressStaleAfterMs,
+      progressClock: props.progressClock
     });
 
     // A MachineGeometry buildVolume prop applies post-construction (same consumer-wins effect). `!= null`: an
@@ -226,6 +252,12 @@ export const GcodePreview = defineComponent({
           break;
         case 'machine-geometry-discovered':
           emit('machine-geometry-discovered', e.machine);
+          break;
+        case 'renderStats':
+          emit('render-stats', e.stats);
+          break;
+        case 'mapped-progress':
+          emit('mapped-progress', e.progress);
           break;
         case 'error': {
           const { type: _type, ...error } = e;
@@ -441,7 +473,7 @@ export const GcodePreview = defineComponent({
     );
 
     // Template-ref access to the full handle (defineExpose per §4.1).
-    expose({ preview });
+    expose({ preview } satisfies GcodePreviewExposed);
 
     const canvasEl = ref<HTMLCanvasElement | null>(null);
     watch(canvasEl, (el) => {

@@ -98,9 +98,26 @@ Each fires the same events (naming follows each framework's idiom): parse lifecy
 (`ready` / `parse-error` / `parse-cancelled` / `parse-progress`), staged preparation (`stage`),
 `build-complete`, `quality-fallback`, camera settle (`camera-change`), machine geometry
 (`machine-geometry-discovered` / `machine-geometry-mismatch`), `progress-presentation-changed`,
+`render-stats` (the build's diagnostics: a frozen snapshot equal to what `controls.getRenderStats()` returns),
+`mapped-progress` (every live-progress result, equal to what `observeProgress` / `tickProgress` return; compare by value, since a framework may wrap the object it hands you),
 `disclosure`, `renderer-unsupported`, and `error`. Every parse that starts ends with exactly one of `ready`,
 `parse-error` or `parse-cancelled`; a parse replaced by a newer source reports `parse-cancelled`, and one
 replaced before it started emits nothing.
+
+Live progress can run its own staleness check. Set `progressStaleAfterMs` (milliseconds, a finite number of 0 or
+more) and the preview runs one internal timer while observations arrive, firing `mapped-progress` for each tick
+and stopping once the position is stale; the next observation restarts it. `clearProgress()`, a new parse and
+unmounting stop it, and with the option unset there is no timer. Set `progressClock` to read time on the same
+base as your observations' `timestampMs` (default `Date.now`, so pass `() => performance.now()` if that is how
+you stamp them). If the clock reads more than 5 s behind an observation, or more than a day ahead, the timer
+stays off and a `progress-clock-mismatch` notice appears in `state.disclosures` instead of every position
+turning stale. Both are construction-time and, on `<gcode-preview>`, properties only. A bad value throws
+`RangeError`. To get the exposed handle with types: Vue `ref<GcodePreviewExposed | null>`, React
+`useRef<GcodePreviewHandle>` on `ref`, Svelte `bind:this` then `.preview`, the element itself.
+
+`controls.setView(view)` is the re-snap: it puts the camera back on a preset (`top`, `front`, `iso`, …) whenever you
+call it, including after the user has orbited away and when `view` is already set to the same preset. The `view`
+prop applies a preset when the prop changes (and at mount); to snap back to the same one, call `setView`.
 
 A control you call before the 3D renderer has loaded is queued and applied when it is ready. A bad value, for
 example a theme opacity outside 0–1, is never queued: the call throws `RangeError` at once, before and after the

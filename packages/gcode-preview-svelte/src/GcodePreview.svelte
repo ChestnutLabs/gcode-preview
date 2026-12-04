@@ -65,6 +65,11 @@
   export let hiddenFeatureRoles = undefined;
   /** DD-006 live progress observation; null hides the overlay. */
   export let progress = null;
+  /** DD-006 §5 (#614): opt-in stale tick. Staleness threshold in ms (finite, >= 0); the controller then runs ONE
+   *  internal interval while observations arrive. Unset/null: no timer. Construction-only. */
+  export let progressStaleAfterMs = null;
+  /** The clock the stale tick reads, on the same time base as `progress.timestampMs` (default `Date.now`). Construction-only. */
+  export let progressClock = null;
   /** Worker factory escape hatch (DD-005 slim/custom entries; D2). */
   export let createWorker = undefined;
   /** DD-014 D5: '3d' (default, Three.js — loaded on demand) or '2d' (low-resource Canvas view). */
@@ -99,7 +104,9 @@
       adjacentLayers,
       ...rendererOptions
     },
-    parseDefaults: parseOptions
+    parseDefaults: parseOptions,
+    progressStaleAfterMs,
+    progressClock
   });
 
   preview.onEvent((e) => {
@@ -154,6 +161,12 @@
         break;
       case 'machine-geometry-discovered':
         dispatch('machinegeometrydiscovered', e.machine);
+        break;
+      case 'renderStats':
+        dispatch('renderstats', e.stats);
+        break;
+      case 'mapped-progress':
+        dispatch('mappedprogress', e.progress);
         break;
       case 'error': {
         const { type: _type, ...error } = e;

@@ -9,8 +9,8 @@ import {
   runComponentConformanceSuite,
   type MountedComponent
 } from '@chestnutlabs/gcode-preview-core/testing';
-import type { DisclosureRecord, GcodePreviewControls } from '@chestnutlabs/gcode-preview-core';
-import { GcodePreview } from '../index';
+import type { DisclosureRecord } from '@chestnutlabs/gcode-preview-core';
+import { GcodePreview, type GcodePreviewExposed } from '../index';
 
 type ParseOptions = Parameters<NonNullable<MountedComponent['setParseOptions']>>[0];
 
@@ -27,13 +27,8 @@ runComponentConformanceSuite(
   {
     mount(cb, opts = {}) {
       const canvas = document.createElement('canvas');
-      const comp = ref<{
-        preview: {
-          raw: { renderer(): unknown };
-          controls: GcodePreviewControls;
-          parse(bytes: Uint8Array): Promise<unknown>;
-        };
-      } | null>(null);
+      // #614: the template ref is typed by the package's own exported handle type, with no hand-written cast.
+      const comp = ref<GcodePreviewExposed | null>(null);
       const source = ref<Uint8Array | null>(null);
       const parseOptions = ref<ParseOptions>(undefined);
       const container = document.body.appendChild(document.createElement('div'));
@@ -51,6 +46,8 @@ runComponentConformanceSuite(
               scrub: opts.scrub,
               scrubTime: opts.scrubTime,
               layerRange: opts.layerRange,
+              progressStaleAfterMs: opts.progressStaleAfterMs,
+              progressClock: opts.progressClock,
               createWorker: () => new SuiteStubWorker(undefined, opts.ir),
               rendererOptions: {
                 createRenderer: opts.createGL ?? (() => makeSuiteStubGL(canvas)),
@@ -66,7 +63,9 @@ runComponentConformanceSuite(
               onRendererUnsupported: (e: { feature: string; message: string }) =>
                 cb.onRendererUnsupported?.(e.feature, e.message),
               onError: (e: unknown) => cb.onError?.(e),
-              onParseError: (e: unknown) => cb.onParseError?.(e)
+              onParseError: (e: unknown) => cb.onParseError?.(e),
+              onRenderStats: (s: unknown) => cb.onRenderStats?.(s),
+              onMappedProgress: (p: unknown) => cb.onMappedProgress?.(p)
             })
         })
       );
@@ -94,6 +93,8 @@ runComponentConformanceSuite(
         firstChunkDrawCount: () =>
           (comp.value!.preview.raw.renderer() as Drawn).chunkMeshes[0].geometry.drawRange.count,
         controls: () => comp.value!.preview.controls,
+        observeProgress: (obs) => comp.value!.preview.observeProgress(obs),
+        tickProgress: (nowMs) => comp.value!.preview.tickProgress(nowMs),
         settle,
         unmount: () => {
           app.unmount();

@@ -90,7 +90,11 @@ Scalar options are **attributes** (also settable as properties); rich options ar
 
 `ready` · `camerachange` · `parse-error` · `parse-cancelled` · `parse-progress` · `stage` ·
 `build-complete` · `disclosure` · `quality-fallback` · `progress-presentation-changed` ·
-`machine-geometry-discovered` · `machine-geometry-mismatch` · `renderer-unsupported` · `error`.
+`machine-geometry-discovered` · `machine-geometry-mismatch` · `renderer-unsupported` · `render-stats` ·
+`mapped-progress` · `error`. `render-stats` carries `{ stats }` (a frozen snapshot equal to `controls.getRenderStats()`) and `mapped-progress` carries `{ progress }` (what `observeProgress()` / `tickProgress()` return). Two
+property-only, construction-time options run the stale tick for `progress` itself: `progressStaleAfterMs`
+(ms, finite and 0 or more; unset or `null` means no timer) and `progressClock` (`() => number`, default
+`Date.now`, on the same time base as `progress.timestampMs`). A bad value throws `RangeError` when the element connects.
 
 A `renderer-unsupported` notice for an attribute set at mount fires inside `connectedCallback`, so add the
 listener before `appendChild`; a listener added just after it misses the notice.

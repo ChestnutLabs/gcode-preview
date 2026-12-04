@@ -1045,6 +1045,13 @@ export interface ComponentHarness {
       onError?: (payload: unknown) => void;
       /** The component's parse-error callback/event (`onParseError` / `parse-error` / `parseerror`), as delivered (#589). */
       onParseError?: (payload: unknown) => void;
+      /**
+       * The component's render-stats callback/event (`onRenderStats` / `render-stats` / `renderstats`), with the
+       * snapshot exactly as delivered (#614). Optional like `onError`; the #614 cases fail with an explicit message.
+       */
+      onRenderStats?: (stats: unknown) => void;
+      /** The component's mapped-progress callback/event (`onMappedProgress` / `mapped-progress` / `mappedprogress`), as delivered (#614). */
+      onMappedProgress?: (progress: unknown) => void;
     },
     opts?: ComponentMountOptions
   ): Promise<MountedComponent> | MountedComponent;
@@ -1067,6 +1074,10 @@ export interface ComponentMountOptions {
   scrubTime?: number;
   /** The component's `layerRange` prop / `layer-range` attribute at mount (Part C). */
   layerRange?: [number, number];
+  /** The component's `progressStaleAfterMs` prop/property at mount (#614). */
+  progressStaleAfterMs?: number;
+  /** The component's `progressClock` prop/property at mount (#614). */
+  progressClock?: () => number;
   /**
    * Replaces the harness's stub GL factory in the component's renderer options (#589): a factory that throws is a
    * renderer that loaded but could not start.
@@ -1100,6 +1111,13 @@ export interface MountedComponent {
   firstChunkDrawCount?(): number;
   /** The component's own preview handle's `controls` (Part C: a ready-time call, as a consumer makes it). */
   controls?(): GcodePreviewControls;
+  /**
+   * `observeProgress(obs)` on the component's own preview handle, inside the framework's update scope, returning
+   * what the handle returned (#614). Optional like `controls`; the #614 cases fail with an explicit message.
+   */
+  observeProgress?(obs: ProgressObservation): MappedProgress | null;
+  /** `tickProgress(nowMs)` on the component's own preview handle (#614). */
+  tickProgress?(nowMs: number): MappedProgress | null;
   /** Let microtask round-trips + framework effects settle. */
   settle(): Promise<void>;
   unmount(): Promise<void> | void;
@@ -1136,6 +1154,7 @@ export function emitSuiteBuild(renderer: unknown, decimationApplied: number, seg
 /** Component-level callback conformance every adapter must pass (#502). */
 export function runComponentConformanceSuite(name: string, api: TestApi, harness: ComponentHarness): void {
   const { describe, it, expect } = api;
+  const quietCallbacks = { onReady: () => undefined, onBuildComplete: () => undefined, onDisclosure: () => undefined };
   describe(`component conformance — ${name}`, () => {
     it('the disclosure callback reports the CURRENT build, after build-complete (#430)', async () => {
       const log: string[] = [];
@@ -1268,6 +1287,90 @@ export function runComponentConformanceSuite(name: string, api: TestApi, harness
       await m2.settle();
       expect(JSON.stringify(log2)).toBe(JSON.stringify(['[{"code":"non-finite-skipped","params":{"count":3}}]']));
       await m2.unmount();
+    });
+
+    // #614: the render-stats and mapped-progress events reach the consumer in its own idiom, as the SAME objects the
+    // handle returns; the two stale-tick options reach the controller.
+    it('the render stats reach the consumer, frozen and equal to what getRenderStats returns (#614)', async () => {
+      const stats: unknown[] = [];
+      const m = await harness.mount({
+        ...quietCallbacks,
+        onRenderStats: (s) => stats.push(s)
+      });
+      if (m.controls === undefined) throw new Error('harness must implement controls (#614)');
+      await m.settle();
+      expect(stats.length).toBe(0);
+      await m.parse(new Uint8Array(1_000));
+      await m.settle();
+      if (stats.length === 0)
+        throw new Error('harness must implement onRenderStats (#614): no render stats reached it');
+      expect(stats.length).toBe(1);
+      const live = m.controls().getRenderStats();
+      expect(live).not.toBeNull();
+      // Equal and frozen, not `toBe`: a framework may wrap what it hands on (a Svelte 5 $state proxy), so the
+      // adapters promise no object identity. The controller and renderer event do (controller-progress-events).
+      expect(JSON.stringify(stats[0])).toBe(JSON.stringify(live));
+      expect(Object.isFrozen(stats[0])).toBe(true);
+      await m.unmount();
+    });
+
+    it('a mapped position reaches the consumer, equal to what observeProgress and tickProgress return (#614)', async () => {
+      const mapped: unknown[] = [];
+      const m = await harness.mount({
+        ...quietCallbacks,
+        onMappedProgress: (p) => mapped.push(p)
+      });
+      if (m.observeProgress === undefined || m.tickProgress === undefined) {
+        throw new Error('harness must implement observeProgress and tickProgress (#614)');
+      }
+      await m.parse(new Uint8Array(1_000));
+      await m.settle();
+      const a = m.observeProgress({ v: 1, timestampMs: 0, state: 'printing', position: { byte: 10 } });
+      const b = m.tickProgress(1e9);
+      await m.settle();
+      if (mapped.length === 0) throw new Error('harness must implement onMappedProgress (#614): none reached it');
+      expect(mapped.length).toBe(2);
+      expect(a).not.toBeNull();
+      expect(JSON.stringify(mapped[0])).toBe(JSON.stringify(a));
+      expect(JSON.stringify(mapped[1])).toBe(JSON.stringify(b));
+      expect((mapped[1] as MappedProgress).stale).toBe(true);
+      await m.unmount();
+    });
+
+    it('progressStaleAfterMs reaches the mapper, and progressClock reaches the stale tick (#614)', async () => {
+      const obs: ProgressObservation = { v: 1, timestampMs: 1000, state: 'printing', position: { byte: 10 } };
+      // Stale after 2 s: 2001 ms later it is stale; the default (10 s) keeps it live at the same instant.
+      const on = await harness.mount(quietCallbacks, { progressStaleAfterMs: 2000, progressClock: () => 1000 });
+      if (on.observeProgress === undefined || on.tickProgress === undefined) {
+        throw new Error('harness must implement observeProgress and tickProgress (#614)');
+      }
+      await on.parse(new Uint8Array(1_000));
+      await on.settle();
+      on.observeProgress(obs);
+      expect(on.tickProgress(3001)?.stale).toBe(true);
+      expect(on.tickProgress(3000)?.stale).toBe(false);
+      await on.unmount();
+      const off = await harness.mount(quietCallbacks);
+      await off.parse(new Uint8Array(1_000));
+      await off.settle();
+      off.observeProgress!(obs);
+      expect(off.tickProgress!(3001)?.stale).toBe(false);
+      await off.unmount();
+
+      // A clock far ahead of the observations is on another time base: a disclosure record at the next build.
+      const records: string[] = [];
+      const wrong = await harness.mount(
+        { ...quietCallbacks, onDisclosures: (r) => records.push(JSON.stringify(r)) },
+        { progressStaleAfterMs: 4000, progressClock: () => 5_000_000_000 }
+      );
+      await wrong.parse(new Uint8Array(1_000));
+      await wrong.settle();
+      wrong.observeProgress!(obs);
+      await wrong.emitBuild(1, 12);
+      await wrong.settle();
+      requireDisclosuresWired(records.map((r) => `records ${r}`));
+      expect(records[records.length - 1]).toBe('[{"code":"progress-clock-mismatch","params":{"skewMs":4999999000}}]');
+      await wrong.unmount();
     });
 
     it("2D: a Cut-only (CNC) file draws its Cut moves, and the 'cut' toggle hides and restores them (#588)", async () => {

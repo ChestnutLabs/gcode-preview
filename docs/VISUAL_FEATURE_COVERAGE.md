@@ -204,6 +204,7 @@ are now closed:
 | Stale-signal greying | ✅ | ✅ | — | mention | gallery | concept-progress-motion | needs comparison (fresh vs stale) |
 | File-identity mismatch detection | ✅ | ✅ | — | ❌ | — | reference/progress-* | not visually meaningful (prose + code) |
 | User-scrub-wins over telemetry | ✅ | ✅ | — | mention | gallery | reference/progress-consumer-notes | needs animation |
+| Adapter `mapped-progress` / `render-stats` events, `progressStaleAfterMs` stale tick (#614) | ✅ | — | — | ✅ | — | manual/adapters, reference/progress-consumer-notes | not visually meaningful (events and a timer option; the visible effect is the existing stale greying) |
 
 ## 4. Rendering & quality
 

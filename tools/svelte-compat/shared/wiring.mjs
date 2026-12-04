@@ -343,6 +343,8 @@ export function registerWiring({ describe, it, expect, beforeEach, svelte, expec
         'machinegeometrymismatch',
         'rendererunsupported',
         'disclosure',
+        'renderstats',
+        'mappedprogress',
         'error'
       ];
       const events = Object.fromEntries(names.map((n) => [n, (e) => got.push([n, e.detail])]));
@@ -370,6 +372,13 @@ export function registerWiring({ describe, it, expect, beforeEach, svelte, expec
       fire({ type: 'error', code: 'machine-geometry-mismatch', message: 'mm' });
       fire({ type: 'error', code: 'E2', message: 'm2' });
       fire({ type: 'renderer-unsupported', feature: 'camera', message: 'cm' });
+      const stats = { backend: '3d-webgl' };
+      const progress = { stale: false };
+      fire({ type: 'renderStats', stats });
+      fire({ type: 'mapped-progress', progress });
+      // The very objects, not copies (#614).
+      expect(got.find(([n]) => n === 'renderstats')[1]).toBe(stats);
+      expect(got.find(([n]) => n === 'mappedprogress')[1]).toBe(progress);
       expect(got).toStrictEqual([
         [
           'ready',
@@ -388,9 +397,25 @@ export function registerWiring({ describe, it, expect, beforeEach, svelte, expec
         ['machinegeometrydiscovered', { x: 1 }],
         ['machinegeometrymismatch', 'mm'],
         ['error', { code: 'E2', message: 'm2' }],
-        ['rendererunsupported', { feature: 'camera', message: 'cm' }]
+        ['rendererunsupported', { feature: 'camera', message: 'cm' }],
+        ['renderstats', { backend: '3d-webgl' }],
+        ['mappedprogress', { stale: false }]
       ]);
       m.unmount();
+    });
+
+    it('progressStaleAfterMs and progressClock reach the controller options; unset is null (#614)', async () => {
+      const bare = mountP();
+      await settle();
+      expect(created[0].options.progressStaleAfterMs).toBeNull();
+      expect(created[0].options.progressClock).toBeNull();
+      bare.unmount();
+      const clock = () => 42;
+      const set = mountP({ progressStaleAfterMs: 2500, progressClock: clock });
+      await settle();
+      expect(created[created.length - 1].options.progressStaleAfterMs).toBe(2500);
+      expect(created[created.length - 1].options.progressClock).toBe(clock);
+      set.unmount();
     });
 
     it('error and parseerror carry cause and reason through, the cause as the same object (#589)', async () => {

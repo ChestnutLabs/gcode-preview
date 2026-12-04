@@ -148,3 +148,44 @@ describe('component conformance: the #611 case needs the onDisclosures seam', ()
     );
   });
 });
+
+describe('component conformance: the #614 cases need the render-stats and mapped-progress seams', () => {
+  const cases = (h: ComponentHarness) => [...collect(h)].filter(([title]) => title.includes('(#614)'));
+
+  it('there are three #614 cases', () => {
+    expect(cases(unwired).length).toBe(3);
+  });
+
+  it.each([
+    ['the render stats', 'harness must implement controls (#614)'],
+    ['a mapped position', 'harness must implement observeProgress and tickProgress (#614)'],
+    ['progressStaleAfterMs', 'harness must implement observeProgress and tickProgress (#614)']
+  ])('an unwired harness fails with the explicit message: %s', async (prefix, message) => {
+    const [, run] = cases(unwired).find(([title]) => title.startsWith(prefix))!;
+    await expect(Promise.resolve().then(run)).rejects.toThrow(message);
+  });
+
+  it('a harness with controls but no onRenderStats fails explicitly', async () => {
+    const noCallback: ComponentHarness = {
+      mount: () => ({ ...(unwired.mount({} as never) as MountedComponent), controls: () => ({}) as never })
+    };
+    const [, run] = cases(noCallback).find(([title]) => title.startsWith('the render stats'))!;
+    await expect(Promise.resolve().then(run)).rejects.toThrow(
+      'harness must implement onRenderStats (#614): no render stats reached it'
+    );
+  });
+
+  it('a harness with the seams but no onMappedProgress fails explicitly', async () => {
+    const noCallback: ComponentHarness = {
+      mount: () => ({
+        ...(unwired.mount({} as never) as MountedComponent),
+        observeProgress: () => null,
+        tickProgress: () => null
+      })
+    };
+    const [, run] = cases(noCallback).find(([title]) => title.startsWith('a mapped position'))!;
+    await expect(Promise.resolve().then(run)).rejects.toThrow(
+      'harness must implement onMappedProgress (#614): none reached it'
+    );
+  });
+});

@@ -371,6 +371,8 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
           scrub: opts.scrub,
           scrubTime: opts.scrubTime,
           layerRange: opts.layerRange,
+          progressStaleAfterMs: opts.progressStaleAfterMs ?? null,
+          progressClock: opts.progressClock ?? null,
           createWorker: () => new SuiteStubWorker(undefined, opts.ir),
           rendererOptions: {
             createRenderer: opts.createGL ?? ((canvas) => makeSuiteStubGL(canvas)),
@@ -390,7 +392,9 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
               disclosures: (e) => cb.onDisclosures?.(e.detail),
               rendererunsupported: (e) => cb.onRendererUnsupported?.(e.detail.feature, e.detail.message),
               error: (e) => cb.onError?.(e.detail),
-              parseerror: (e) => cb.onParseError?.(e.detail)
+              parseerror: (e) => cb.onParseError?.(e.detail),
+              renderstats: (e) => cb.onRenderStats?.(e.detail),
+              mappedprogress: (e) => cb.onMappedProgress?.(e.detail)
             }
           }
         });
@@ -411,6 +415,8 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
           },
           firstChunkDrawCount: () => preview.raw.renderer().chunkMeshes[0].geometry.drawRange.count,
           controls: () => preview.controls,
+          observeProgress: (obs) => preview.observeProgress(obs),
+          tickProgress: (nowMs) => preview.tickProgress(nowMs),
           settle,
           unmount: () => {
             handle.destroy();
