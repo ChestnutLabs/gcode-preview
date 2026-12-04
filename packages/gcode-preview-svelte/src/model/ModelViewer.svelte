@@ -59,8 +59,9 @@
     renderScope: renderScope ?? undefined,
     buildVolume,
     theme,
-    cameraFov,
-    pixelRatio,
+    // The lens and ratio throw RangeError on null: null = unset (the SDK null rule).
+    cameraFov: cameraFov ?? undefined,
+    pixelRatio: pixelRatio ?? undefined,
     createRenderer,
     createControls,
     onProgress: (p) => dispatch('progress', p)
@@ -92,18 +93,19 @@
   });
 
   // ---- prop wiring: each prop is a thin reactive call into the handle (D1 shell rule) ----
-  $: if (source !== null && source !== undefined) void viewer.controls.setSource(source);
-  $: if (view !== undefined) viewer.controls.setView(view);
-  $: if (cameraState !== undefined && cameraState !== null) viewer.controls.setCameraState(cameraState);
-  $: if (background !== undefined) viewer.controls.setBackground(background);
-  $: if (interactionQuality !== undefined) viewer.controls.setInteractionQuality(interactionQuality);
+  $: if (source != null) void viewer.controls.setSource(source);
+  $: if (view != null) viewer.controls.setView(view);
+  $: if (cameraState != null) viewer.controls.setCameraState(cameraState);
+  $: if (background != null) viewer.controls.setBackground(background);
+  $: if (interactionQuality != null) viewer.controls.setInteractionQuality(interactionQuality);
   $: if (renderScope !== undefined) viewer.controls.setRenderScope(renderScope);
   // DD-032: look + lens (the controller remembers them across canvas rebinds)
   $: if (buildVolume !== undefined) viewer.controls.setBuildVolume(buildVolume);
-  $: viewer.controls.setBuildVolumeCage(showVolumeCage);
-  $: if (theme !== undefined) viewer.controls.setTheme(theme);
-  $: if (cameraFov !== undefined) viewer.controls.setCameraFov(cameraFov);
-  $: if (pixelRatio !== undefined) viewer.controls.setPixelRatio(pixelRatio);
+  // null at mount = default (cage on); null after mount keeps the current state.
+  $: if (showVolumeCage !== null) viewer.controls.setBuildVolumeCage(showVolumeCage ?? true);
+  $: if (theme != null) viewer.controls.setTheme(theme);
+  $: if (cameraFov != null) viewer.controls.setCameraFov(cameraFov);
+  $: if (pixelRatio != null) viewer.controls.setPixelRatio(pixelRatio);
 
   onDestroy(() => viewer.dispose());
 </script>

@@ -13,7 +13,13 @@ import {
   makeSuiteStubGL,
   runComponentConformanceSuite
 } from '@chestnutlabs/gcode-preview-core/testing';
-import { MODEL_STUB_CONTROLS, MODEL_STUB_GL, makeStlModelSource } from '@chestnutlabs/gcode-model-renderer/testing';
+import {
+  MODEL_STUB_CONTROLS,
+  MODEL_STUB_GL,
+  makeModelRecordingGL,
+  makeStlModelSource,
+  runModelNullPropSuite
+} from '@chestnutlabs/gcode-model-renderer/testing';
 import GcodePreview from '../../../packages/gcode-preview-svelte/src/GcodePreview.svelte';
 import ModelViewer from '../../../packages/gcode-preview-svelte/src/model/ModelViewer.svelte';
 import { mountComponent } from './mount-api.mjs';
@@ -61,6 +67,47 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
       target.remove();
     });
   });
+
+  // The SDK null rule through the COMPILED <ModelViewer> (the package's own tests cannot compile .svelte).
+  runModelNullPropSuite(
+    `${label} <ModelViewer>`,
+    { describe, it, expect },
+    {
+      async mountComponent(initial) {
+        const gl = makeModelRecordingGL();
+        const target = document.body.appendChild(document.createElement('div'));
+        const handle = mountComponent(svelte, ModelViewer, {
+          target,
+          props: { createRenderer: gl.createRenderer, createControls: MODEL_STUB_CONTROLS, ...initial }
+        });
+        const viewer = () => handle.instance.viewer;
+        const stateNow = () => {
+          let value;
+          viewer().state.subscribe((st) => (value = st))();
+          return value;
+        };
+        await settle();
+        return {
+          get controls() {
+            return viewer().controls;
+          },
+          getState: stateNow,
+          onEvent: (cb) => viewer().onEvent(cb),
+          dispose: () => {
+            handle.destroy();
+            target.remove();
+          },
+          settle,
+          drawn: () => gl.drawn(),
+          snapshot: () => ({ ...gl.snapshot(), backgroundHex: gl.backgroundHex() }),
+          setProps: async (patch) => {
+            handle.setProps(patch);
+            await settle();
+          }
+        };
+      }
+    }
+  );
 
   describe(`${label}: compile every shipped .svelte`, () => {
     const components = shippedComponents();

@@ -11,7 +11,7 @@
  * `@chestnutlabs/gcode-model-renderer/testing` subpath. Shared stub GL/controls + source makers are
  * exported so each adapter mounts headlessly the same way.
  */
-import { Vector3, type Camera, type PerspectiveCamera, type Scene } from 'three';
+import { Vector3, type Color, type Camera, type PerspectiveCamera, type Scene } from 'three';
 import type { GLRendererLike, PixelRatioOption, RenderTargetCanvas } from '@chestnutlabs/gcode-renderer-three';
 import type { ModelPreviewControls, ModelPreviewControllerOptions, ModelPreviewState } from './model-preview.js';
 import type { ModelViewerEvent } from './model-viewer.js';
@@ -50,6 +50,8 @@ export function makeModelRecordingGL(): {
   snapshot(): { fov: number; plate: boolean; cage: boolean | null; shadow: boolean; background: string };
   /** What the last frame drew: the number of model objects in the scene (after any render scope) + the background kind. */
   drawn(): { objects: number; background: string };
+  /** Hex (no #) of a plain-colour backdrop, else null. */
+  backgroundHex(): string | null;
 } {
   let last: { scene: Scene; camera: Camera } | null = null;
   return {
@@ -73,6 +75,11 @@ export function makeModelRecordingGL(): {
         shadow: scene.getObjectByName('contactShadow') !== undefined,
         background: scene.background === null ? 'null' : scene.background.constructor.name
       };
+    },
+    backgroundHex() {
+      if (last === null) throw new Error('nothing rendered yet');
+      const bg = last.scene.background;
+      return bg !== null && (bg as { isColor?: boolean }).isColor === true ? (bg as Color).getHexString() : null;
     },
     drawn() {
       if (last === null) throw new Error('nothing rendered yet');
@@ -164,6 +171,59 @@ export interface ModelAdapterHarness {
    * given, is the adapter's own pixel-ratio option at mount (prop / option / element property).
    */
   create(opts?: { pixelRatio?: PixelRatioOption }): Promise<ModelAdapterInstance> | ModelAdapterInstance;
+}
+
+/**
+ * The declarative props the SDK null rule guards (null at mount = default, null after mount = keep current).
+ * `buildVolume` / `renderScope` are not listed: null is meaningful there (no plate / whole source). Add a new
+ * nullable prop here and to every adapter's guards.
+ */
+export const REQUIRED_MODEL_NULLABLE_PROPS = [
+  'view',
+  'cameraState',
+  'background',
+  'interactionQuality',
+  'theme',
+  'cameraFov',
+  'pixelRatio',
+  'showVolumeCage'
+] as const;
+export type ModelNullableProp = (typeof REQUIRED_MODEL_NULLABLE_PROPS)[number];
+
+/** The controller setter each nullable prop drives; "null after mount" must call none of them. */
+export const MODEL_NULLABLE_PROP_SETTERS: Readonly<Record<ModelNullableProp, string>> = {
+  view: 'setView',
+  cameraState: 'setCameraState',
+  background: 'setBackground',
+  interactionQuality: 'setInteractionQuality',
+  theme: 'setTheme',
+  cameraFov: 'setCameraFov',
+  pixelRatio: 'setPixelRatio',
+  showVolumeCage: 'setBuildVolumeCage'
+};
+
+/** Every nullable prop set to null, built from {@link REQUIRED_MODEL_NULLABLE_PROPS} so a new entry is exercised everywhere. */
+export function modelNullProps(): Record<ModelNullableProp, null> {
+  return Object.fromEntries(REQUIRED_MODEL_NULLABLE_PROPS.map((k) => [k, null])) as Record<ModelNullableProp, null>;
+}
+
+/** What the recording GL last drew, as the null-prop cases read it. */
+export interface ModelLookSnapshot {
+  fov: number;
+  plate: boolean;
+  cage: boolean | null;
+  shadow: boolean;
+  background: string;
+  /** Hex of a solid backdrop colour (no #), or null when the backdrop is not a plain colour. */
+  backgroundHex: string | null;
+}
+
+/** A mounted model COMPONENT (React/Vue/Svelte component, the custom element) driven by declarative props. */
+export interface ModelComponentInstance extends ModelAdapterInstance {
+  /** Change declarative props after mount (React re-render, Vue reactive props, Svelte $set, element properties). */
+  setProps(patch: Record<string, unknown>): Promise<void>;
+  snapshot(): ModelLookSnapshot;
+  drawn(): { objects: number; background: string };
 }
 
 interface Matchers {
@@ -532,6 +592,80 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
       for (const key of REQUIRED_MODEL_STATE_KEYS) {
         expect(key in s).toBe(true);
       }
+      await a.dispose();
+    });
+  });
+}
+
+/**
+ * The SDK null rule on the declarative props of the model COMPONENTS (React / Vue / Svelte components, the
+ * custom element): null at mount = the default, null after mount = keep the current value, and `buildVolume` /
+ * `renderScope` null is meaningful (no plate / whole source). Every adapter must call this, through the
+ * compiled component where its package test cannot (Svelte runs it in tools/svelte-compat).
+ */
+export function runModelNullPropSuite(
+  name: string,
+  api: TestApi,
+  harness: { mountComponent(props: Record<string, unknown>): Promise<ModelComponentInstance> | ModelComponentInstance }
+): void {
+  const { describe, it, expect } = api;
+  describe(`model null-prop rule — ${name}`, () => {
+    // ---- the SDK null rule on the DECLARATIVE props (components / element properties) ----
+    // null at mount = the default (the option is omitted); null after mount = keep the current value;
+    // `buildVolume` and `renderScope` are the exceptions: null is meaningful and passes through.
+    const mountNull = async (props: Record<string, unknown>): Promise<ModelComponentInstance> =>
+      harness.mountComponent(props);
+    const NULL_PROPS = modelNullProps();
+
+    it('null props at mount mean the default: no throw, source loads, lens 50, transparent, cage on', async () => {
+      const a = await mountNull({
+        source: makeTwoObjectModelSource(),
+        buildVolume: { x: 100, y: 100, z: 100 },
+        renderScope: null,
+        ...NULL_PROPS
+      });
+      await a.settle();
+      expect(a.getState().error).toBeNull();
+      expect(a.getState().ready).toBe(true);
+      expect(a.snapshot()).toMatchObject({ fov: 50, plate: true, cage: true, background: 'null', backgroundHex: null });
+      expect(a.drawn().objects).toBe(2);
+      await a.dispose();
+    });
+
+    it('null props after mount keep the current look: lens, backdrop colour and cage state', async () => {
+      const a = await mountNull({
+        source: makeTwoObjectModelSource(),
+        buildVolume: { x: 100, y: 100, z: 100 },
+        background: '#ff0000',
+        cameraFov: 32,
+        showVolumeCage: false
+      });
+      await a.settle();
+      expect(a.snapshot()).toMatchObject({ fov: 32, plate: true, cage: false, backgroundHex: 'ff0000' });
+      await a.setProps(NULL_PROPS);
+      await a.settle();
+      expect(a.getState().error).toBeNull();
+      expect(a.snapshot()).toMatchObject({ fov: 32, plate: true, cage: false, backgroundHex: 'ff0000' });
+      await a.dispose();
+    });
+
+    it('null buildVolume removes the plate; null renderScope shows the whole source', async () => {
+      const a = await mountNull({
+        source: makeTwoObjectModelSource(),
+        buildVolume: { x: 100, y: 100, z: 100 },
+        renderScope: { objectIds: ['a'] }
+      });
+      await a.settle();
+      expect(a.snapshot().plate).toBe(true);
+      expect(a.drawn().objects).toBe(1);
+      await a.setProps({ buildVolume: null });
+      await a.settle();
+      expect(a.snapshot().plate).toBe(false);
+      expect(a.getState().placement).toBeNull();
+      expect(a.drawn().objects).toBe(1);
+      await a.setProps({ renderScope: null });
+      await a.settle();
+      expect(a.drawn().objects).toBe(2);
       await a.dispose();
     });
   });
