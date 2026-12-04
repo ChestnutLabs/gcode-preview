@@ -21,6 +21,20 @@ vi.mock('../parse', async (importOriginal) => {
   };
 });
 
+// parseInThread builds its own session: count dispose() calls on every instance it makes.
+const disposals: number[] = [];
+vi.mock('../session', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('../session')>();
+  class CountingSession extends orig.GcodeParseSession {
+    private readonly slot = disposals.push(0) - 1;
+    override dispose(): void {
+      disposals[this.slot]++;
+      super.dispose();
+    }
+  }
+  return { ...orig, GcodeParseSession: CountingSession };
+});
+
 const { createInThreadWorker, parseInThread } = await import('../in-thread');
 const { PROTOCOL_VERSION } = await import('../protocol');
 
@@ -105,5 +119,53 @@ describe('in-thread internals', () => {
     expect(seen[1].hooks.partialMinBytes).toBe(0);
     await parseInThread('G1 X1 E1\n', { partialPreview: null } as unknown as Parameters<typeof parseInThread>[1]);
     expect(seen[2].hooks.onPartial).toBeUndefined();
+  });
+});
+
+describe('parseInThread disposes its session on every exit', () => {
+  it('after a result', async () => {
+    disposals.length = 0;
+    const r = await parseInThread('G1 X1 E1\n');
+    expect(r.ir.segments.count).toBe(1);
+    expect(disposals).toEqual([1]);
+  });
+
+  it('after the parse rejects (an invalid option)', async () => {
+    disposals.length = 0;
+    const err = await parseInThread('G1 X1 E1\n', { limits: { maxSegments: -1 } }).catch((e: unknown) => e);
+    expect((err as { code?: string }).code).toBe('E_PARSE_OPTION');
+    expect(disposals).toEqual([1]);
+  });
+
+  it('after an abort mid-parse', async () => {
+    disposals.length = 0;
+    const ac = new AbortController();
+    const err = await parseInThread(bigGcode(400_000), {
+      signal: ac.signal,
+      yieldIntervalMs: 1,
+      onProgress: () => ac.abort()
+    }).catch((e: unknown) => e);
+    expect((err as { code?: string }).code).toBe('E_CANCELLED');
+    expect(disposals).toEqual([1]);
+  });
+
+  it('after a throwing onProgress, including one that throws after the parse finished', async () => {
+    disposals.length = 0;
+    const boom = new Error('late');
+    const err = await parseInThread('G1 X1 E1\n', {
+      onProgress: () => {
+        throw boom;
+      }
+    }).catch((e: unknown) => e);
+    expect(err).toBe(boom);
+    expect(disposals).toEqual([1]);
+  });
+
+  it('an already-aborted signal rejects before any session exists', async () => {
+    disposals.length = 0;
+    const ac = new AbortController();
+    ac.abort();
+    await parseInThread('G1 X1 E1\n', { signal: ac.signal }).catch(() => undefined);
+    expect(disposals).toEqual([]);
   });
 });

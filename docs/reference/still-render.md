@@ -45,7 +45,11 @@ await renderStill(bytes, { canvas, createWorker: createInThreadWorker, parseOpti
 ```
 
 The bytes are not transferred, so `bytes` is still readable afterwards. Use this in a sidecar or a
-hidden window, not on an interactive page's main thread.
+hidden window, not on an interactive page's main thread. Measured in Node (vitest, gcode-parser test
+suite) on a 17 MB G-code file: the parse took 3.9 s and let the event loop run only about 70 times, with
+up to 291 ms between turns. Container decoding (`.bgcode`, 3MF) and the final pass do not yield at all,
+and a cancel takes effect only at the next check. On a page that means visible freezes, which is why the
+worker stays the default.
 
 ## Options (all neutral — the surface AnyBridge's `RenderSpec` translates onto)
 
