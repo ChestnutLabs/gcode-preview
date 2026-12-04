@@ -118,7 +118,7 @@ const INLINE = [
   'G18',
   'G2 X38 Z5 I4 K2', // XZ-plane arc, centre (34, 3): a non-zero K, so an unscaled K moves the centre
   'G17',
-  'G92 X0 Y0', // offset from here: stored as mm, so both twins shift alike
+  'G92 X3 Y2', // non-zero, so an unscaled G92 shows; stored as mm, so both twins shift alike
   'G1 X5 Y5 E2.5 F600', // E under G20 is scaled too
   'G1 X10 Y5 E1.25',
   'G0 Z3'
