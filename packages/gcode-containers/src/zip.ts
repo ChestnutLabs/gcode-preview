@@ -165,16 +165,40 @@ export interface ZipDirectory {
 
 /** Parse the central directory (discovery only — no payload inflate). */
 export function readDirectory(bytes: Uint8Array, limits: ContainerLimits): ZipDirectory {
-  limits = resolveContainerLimits(limits);
-  // Locate EOCD: scan backward over the last 64KB+22 for the signature.
-  const scanStart = Math.max(0, bytes.length - (64 * 1024 + 22));
-  let eocd = -1;
+  return readDirectoryAt(bytes, 0, limits);
+}
+
+/** The EOCD search window: the last 64 KiB comment plus the 22-byte record. Exported for tail reads. */
+export const EOCD_SEARCH_BYTES = 64 * 1024 + 22;
+
+/** Index of the end-of-central-directory record: a backward scan over the last 64 KiB + 22 B, or -1. */
+function findEocd(bytes: Uint8Array): number {
+  const scanStart = Math.max(0, bytes.length - EOCD_SEARCH_BYTES);
   for (let i = bytes.length - 22; i >= scanStart; i--) {
-    if (u32(bytes, i) === EOCD_SIG) {
-      eocd = i;
-      break;
-    }
+    if (u32(bytes, i) === EOCD_SIG) return i;
   }
+  return -1;
+}
+
+/**
+ * Where the central directory sits, from the EOCD in `tail` (the end of an archive): `{cdOffset, cdSize}`
+ * (absolute offsets as written), or null when there is no EOCD. Reads two header fields; checks nothing else.
+ * @internal
+ */
+export function readCentralDirectoryLocation(tail: Uint8Array): { cdOffset: number; cdSize: number } | null {
+  const eocd = findEocd(tail);
+  return eocd === -1 ? null : { cdSize: u32(tail, eocd + 12), cdOffset: u32(tail, eocd + 16) };
+}
+
+/**
+ * `readDirectory` over a TAIL of an archive. `bytes` holds the archive from absolute offset `base` to its end
+ * (`base` 0 = the whole archive). Offsets the headers carry are absolute, so they are shifted by `base`; a
+ * central directory that starts before `base` is a `E_CONTAINER_FORMAT` (the caller read too little).
+ * @internal
+ */
+export function readDirectoryAt(bytes: Uint8Array, base: number, limits: ContainerLimits): ZipDirectory {
+  limits = resolveContainerLimits(limits);
+  const eocd = findEocd(bytes);
   if (eocd === -1) throw new ContainerError('E_CONTAINER_FORMAT', 'not a ZIP archive (no end-of-central-directory)');
   const totalEntries = u16(bytes, eocd + 10);
   const cdSize = u32(bytes, eocd + 12);
@@ -194,14 +218,17 @@ export function readDirectory(bytes: Uint8Array, limits: ContainerLimits): ZipDi
       `archive has ${totalEntries} entries (> ${limits.maxEntries})`
     );
   }
-  if (cdOffset + cdSize > bytes.length) {
+  if (cdOffset + cdSize > base + bytes.length) {
     throw new ContainerError('E_CONTAINER_FORMAT', 'central directory extends past the archive');
+  }
+  if (cdOffset < base) {
+    throw new ContainerError('E_CONTAINER_FORMAT', 'central directory starts before the bytes that were read');
   }
 
   const warnings: { code: string; message: string }[] = [];
   const entries: ZipEntry[] = [];
   const seen = new Map<string, number>();
-  let o = cdOffset;
+  let o = cdOffset - base;
   const dec = new TextDecoder();
   for (let n = 0; n < totalEntries; n++) {
     if (o + 46 > bytes.length || u32(bytes, o) !== CD_SIG) {

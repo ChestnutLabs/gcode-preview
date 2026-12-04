@@ -29,6 +29,17 @@ A container can hold several plates; select one with `parseOptions.plate`, a who
 images (`plate_N.png`, then `plate_N_small.png`) arrive in `metadata.thumbnails`; `top_` and `pick_`
 images are not included.
 
+## Which viewer? Sliced or source 3MF
+
+A `.3mf` can be a **sliced** project (plate G-code inside) or a **source** model (a mesh to prepare), and both are
+ZIP archives. To choose between the toolpath viewer and the model viewer without writing the check yourself, call
+`detectPreviewKind(file.name, file)` from `@chestnutlabs/gcode-containers`. It reads only the archive's entry list
+(a `File` is never read whole) and answers `'toolpath'`, `'model'` or `null`. A project that holds both plate G-code
+and a model part, which every Bambu Studio / OrcaSlicer sliced file does, answers `'toolpath'`; the result still
+reports the model part so you can offer the mesh instead. An archive it cannot read or does not recognise gives
+`null` and a warning rather than an error. `previewHint(name, firstBytes)` is the instant version, from the name
+and first bytes only.
+
 ## Containers — `.bgcode` (Prusa binary)
 
 **`@chestnutlabs/gcode-bgcode`** decodes Prusa's block-structured binary G-code container
