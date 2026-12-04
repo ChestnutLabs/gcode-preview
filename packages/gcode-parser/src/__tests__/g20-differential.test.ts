@@ -6,7 +6,7 @@
  *
  * Fixtures: every hand-written CNC/plotter fixture in test-data/fixtures/cnc (canned cycles with R/Q/L/P,
  * servo pen with I/J arcs, Z pen, the G20 router with G3 arcs), plus one inline program for the words those
- * files never use: R-form arcs, K offsets in the XZ plane, E, a G92 offset and a mid-file unit switch.
+ * files never use: R-form arcs, a non-zero K offset in the XZ plane, E and a G92 offset.
  * The parametric `bolt-circle.ngc` is left out: its numbers sit inside expressions, so a word rewrite would
  * not produce a true twin.
  *
@@ -108,7 +108,7 @@ interface Case {
 
 const fixture = (name: string): string => readFileSync(join(cncDir, name), 'utf8');
 
-/** The words the fixtures never use: an R-form arc, K in G18, E, G92 offset, a mid-file switch back to G21. */
+/** The words the fixtures never use: an R-form arc, a non-zero K in G18, E and a G92 offset. */
 const INLINE = [
   'G21 G90 G17',
   'G0 X0 Y0 Z1',
@@ -116,7 +116,7 @@ const INLINE = [
   'G2 X20 Y0 R5', // R-form half circle: radius exactly half the chord
   'G3 X30 Y0 R-6', // R-form major arc
   'G18',
-  'G2 X40 Z1 I5 K0', // XZ-plane arc with a K word
+  'G2 X38 Z5 I4 K2', // XZ-plane arc, centre (34, 3): a non-zero K, so an unscaled K moves the centre
   'G17',
   'G92 X0 Y0', // offset from here: stored as mm, so both twins shift alike
   'G1 X5 Y5 E2.5 F600', // E under G20 is scaled too
@@ -146,7 +146,7 @@ const CASES: Case[] = [
     written: 'in',
     segments: 89
   },
-  { name: 'inline R/K/E/G92 program', src: INLINE, written: 'mm', segments: 121 }
+  { name: 'inline R/K/E/G92 program', src: INLINE, written: 'mm', segments: 118 }
 ];
 
 describe('#578 differential: a G21 program and its G20 twin parse to the same millimetre IR', () => {
@@ -172,7 +172,7 @@ describe('#578 differential: a G21 program and its G20 twin parse to the same mi
   }
 
   it('the rewrite really changes the numbers (a no-op twin cannot pass)', () => {
-    const inch = twin('G21\nG1 X25.4 Y50.8 Z-12.7 I2.54 J0 K0 R1.27 Q2.54 F254 E0.254 P0.5 L3 S90 T1', 'in');
+    const inch = twin('G21\nG1 X25.4 Y50.8 Z-12.7 I2.54 J0 K1.27 R1.27 Q2.54 F254 E0.254 P0.5 L3 S90 T1', 'in');
     expect(inch.split('\n')[0]).toBe('G20');
     const words = Object.fromEntries(
       inch
@@ -184,6 +184,7 @@ describe('#578 differential: a G21 program and its G20 twin parse to the same mi
     expect(words.Y).toBeCloseTo(2, 12);
     expect(words.Z).toBeCloseTo(-0.5, 12);
     expect(words.I).toBeCloseTo(0.1, 12);
+    expect(words.K).toBeCloseTo(0.05, 12);
     expect(words.R).toBeCloseTo(0.05, 12);
     expect(words.Q).toBeCloseTo(0.1, 12);
     expect(words.F).toBeCloseTo(10, 12);
