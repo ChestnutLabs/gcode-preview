@@ -348,6 +348,30 @@ Notes:
   Lab and showcases turn it off with the Studio look. With `bedOutline` set, the cage's floor edges are omitted
   anyway (§4.1), so a consumer who keeps the cage on doesn't get a triple-blended boundary.
 
+#### Look versions (`studio@2`, v0.25.0)
+
+`studioTheme(mode, options?: { version?: 1 | 2 })`. The default is the newest version, exported as
+`STUDIO_LOOK_VERSION` (2). `{ version: 1 }` returns the table above exactly (frozen; a deep-equal test pins the
+literal values). Any other version throws `RangeError`. The result is still a plain `Theme`, so the version needs no
+new control, prop, attribute or event on any surface (§4.5 answers are unchanged: every adapter, both viewers and
+`renderStill` / `renderModelStill` inherit it through `theme`).
+
+Owner ruling (via the AnyBridge Lead, 2026-11-13, from the private viewport board): `studio@2` = this look with the
+board's plate B. Values that differ from v1 (everything else is the same):
+
+| Field | dark | light |
+|---|---|---|
+| `bedSurface` | `{ mode:'solid', color:'#6f7378', thickness:2, edgeColor:'#55595e' }` | same |
+| `gridOpacity` (10 mm) | 0.095 | 0.18 |
+| `gridMajor.opacity` | 0.335 | 0.62 |
+| `bedOutline` | `{ color:'#ffffff', opacity:0.73 }` | `{ color:'#141a22', opacity:0.92 }` |
+
+- The grid and outline alphas were re-solved on the darker plate to hold v1's measured tiers (the board kept A's
+  alphas, which a plate change shifts; see §6).
+- **Deviation from the board:** the light outline is `#141a22`, not the grid's navy `#1b2430`. On `#6f7378` the navy
+  line tops out at a flat 3.28:1 even fully opaque, which renders at about 2.97 on the plate side of the edge, below
+  the §6 ≥3:1 outline gate. A darker outline colour is a preset value, not a decision (§6 "If it misses").
+
 ### 4.5 Framework parity (DD-031 checklist)
 
 | # | Question | Answer |
@@ -517,3 +541,12 @@ Release v0.22.0 per `docs/reference/release-process.md` after D, with the owner'
   1 px loop straddles the plate edge and the backdrop. Major is now 0.39 dark / 0.55 light and the outline
   0.83 / 0.87; measured major 1.864 / 2.144, outline ≥3:1 on both edges (§6). The outline gate now reads "≥3:1
   at each bed edge, measured on the plate side as rendered". Preset values only; no decision changed.
+- 2026-12-03: `studio@2` (look version 2, for v0.25.0). Owner ruling (b) from the private viewport board: the
+  Studio look with plate B (`#6f7378`, edge `#55595e`, 2 mm). `studioTheme(mode, { version })`, default = newest,
+  `{ version: 1 }` frozen; §4.4 has the values. Validation re-render (§6 harness, software GL, three r178, control
+  `version: 1` reproduces the 2026-11-11 numbers exactly): top face `#6f7378`; minor 1.204 dark / 1.232 light; major
+  1.861 / 2.129; outline plate side, all four edges, dark ≥ 3.062 (y = 256), light ≥ 3.192 (y = 256); grid inside the
+  shadow 1.325 / 1.135; black body 3.35, white body 3.51 (white base 3.14, was 2.61). All gates pass. Dark outline
+  0.72 (flat model) measured 3.022, so it was raised to 0.73 for at least v1's margin. The light outline colour
+  deviates from the board (`#141a22`, see §4.4) to keep the ≥3:1 edge. Software GL only: the hardware pass
+  re-checks the outline at all four edges. Data kept outside the repo.

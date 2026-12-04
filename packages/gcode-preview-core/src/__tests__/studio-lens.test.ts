@@ -7,7 +7,14 @@
 import { describe, expect, it } from 'vitest';
 import type { GLRendererLike, RenderTargetCanvas } from '@chestnutlabs/gcode-renderer-three';
 import { MoveKind, ToolpathIRBuilder, type ToolpathIR } from '@chestnutlabs/toolpath-core';
-import { createPreviewController, renderStill, studioTheme, STUDIO_CAMERA_FOV, type PreviewEvent } from '../index';
+import {
+  createPreviewController,
+  renderStill,
+  studioTheme,
+  STUDIO_CAMERA_FOV,
+  STUDIO_LOOK_VERSION,
+  type PreviewEvent
+} from '../index';
 import { SuiteStubWorker, makeSuiteStubGL } from '../testing';
 
 const settle = async (): Promise<void> => {
@@ -60,6 +67,23 @@ describe('controller lens (DD-032 §4.2)', () => {
   it('re-exports the Studio preset and its lens', () => {
     expect(STUDIO_CAMERA_FOV).toBe(32);
     expect(studioTheme('dark').background).toEqual({ top: '#23272e', bottom: '#2b3038' });
+  });
+
+  it('re-exports the look version: studio@2 by default, { version: 1 } keeps the v0.22.0 plate', () => {
+    expect(STUDIO_LOOK_VERSION).toBe(2);
+    expect(studioTheme('dark').bedSurface).toEqual({
+      mode: 'solid',
+      color: '#6f7378',
+      thickness: 2,
+      edgeColor: '#55595e'
+    });
+    expect(studioTheme('light', { version: 1 }).bedSurface).toEqual({
+      mode: 'solid',
+      color: '#7c8086',
+      thickness: 4,
+      edgeColor: '#585c61'
+    });
+    expect(() => studioTheme('dark', { version: 3 as never })).toThrow(RangeError);
   });
 
   it('renderer.cameraFov reaches the 3D renderer', async () => {

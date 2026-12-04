@@ -297,6 +297,8 @@ The **Studio look** (`studioTheme('dark' | 'light')`, a gradient backdrop, a sol
 outline, and a contact shadow) and a **camera lens** (`cameraFov`, 10-120 degrees, default 50; the preset uses
 `STUDIO_CAMERA_FOV` = 32) are optional. With no `theme` and no `cameraFov` every viewer renders as before. Import
 the preset from `@chestnutlabs/gcode-renderer-three` (also re-exported by `-core` and `-model-renderer`).
+The look is versioned and needs no adapter support: `studioTheme(mode, { version: 1 })` keeps the v0.22.0 look,
+and every adapter, both viewers and the Web Component take the result through the same `theme` input.
 The [Studio look and build plate](guide-looks-lens-plate.md) guide has the full tour.
 
 | | Toolpath (`GcodePreview`) | Model viewer (`/model`) |
