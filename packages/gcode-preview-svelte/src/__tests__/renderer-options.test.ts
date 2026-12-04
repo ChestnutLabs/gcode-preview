@@ -29,10 +29,10 @@ describe('svelte createGcodePreview({ renderer })', () => {
   runRendererOptionsSuite(
     { describe, it, expect },
     {
-      create(rendererOptions) {
+      create(rendererOptions, ir) {
         const canvas = document.createElement('canvas');
         const preview = createGcodePreview({
-          createWorker: () => new SuiteStubWorker(),
+          createWorker: () => new SuiteStubWorker(undefined, ir),
           renderer: {
             createRenderer: () => makeSuiteStubGL(canvas),
             scheduleFrame: (cb) => cb(),

@@ -14,12 +14,12 @@ export function registerRendererOptions({ describe, it, expect, svelte, expected
     runRendererOptionsSuite(
       { describe, it, expect },
       {
-        create(rendererOptions) {
+        create(rendererOptions, ir) {
           const target = document.body.appendChild(document.createElement('div'));
           const handle = mountComponent(svelte, GcodePreview, {
             target,
             props: {
-              createWorker: () => new SuiteStubWorker(),
+              createWorker: () => new SuiteStubWorker(undefined, ir),
               rendererOptions: {
                 createRenderer: (canvas) => makeSuiteStubGL(canvas),
                 scheduleFrame: (cb) => cb(),

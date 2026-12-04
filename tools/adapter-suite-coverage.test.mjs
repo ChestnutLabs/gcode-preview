@@ -61,7 +61,8 @@ describe('adapter test coverage of the portable suites', () => {
       'runBehavioralSuite',
       'runComponentConformanceSuite',
       'runModelBehavioralSuite',
-      'runModelNullPropSuite'
+      'runModelNullPropSuite',
+      'runRendererOptionsSuite'
     ]);
   });
 

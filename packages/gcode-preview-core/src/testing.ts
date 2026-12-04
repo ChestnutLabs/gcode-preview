@@ -55,6 +55,50 @@ export function makeTestIR(): ToolpathIR {
 }
 
 /**
+ * {@link makeTestIR}'s 12 extrusion segments plus one wipe move on layer 1 (srcByte 120; source byteLength 1000).
+ * The 3D renderer chunks per move kind, so this IR builds as two chunks (extrude + wipe) where {@link makeTestIR}
+ * builds as one: a build paced at one chunk per frame takes two frames.
+ */
+export function makeTwoKindTestIR(): ToolpathIR {
+  const b = new ToolpathIRBuilder({
+    parserVersion: 'behavioral-suite',
+    units: 'mm',
+    unitsSource: 'known',
+    source: { byteLength: 1_000 }
+  });
+  let src = 0;
+  for (let l = 0; l < 2; l++) {
+    for (let s = 0; s < 6; s++) {
+      b.addSegment({
+        x0: 100 + s,
+        y0: 100,
+        z0: 0.2 * (l + 1),
+        x1: 101 + s,
+        y1: 100,
+        z1: 0.2 * (l + 1),
+        e: 1,
+        kind: MoveKind.Extrude,
+        layer: l,
+        srcByte: src++ * 10
+      });
+    }
+  }
+  b.addSegment({
+    x0: 106,
+    y0: 100,
+    z0: 0.4,
+    x1: 106,
+    y1: 102,
+    z1: 0.4,
+    e: 0,
+    kind: MoveKind.Wipe,
+    layer: 1,
+    srcByte: src * 10
+  });
+  return b.finalize();
+}
+
+/**
  * A CNC-shaped IR for the 2D Cut case (#588): one layer of one travel and four Cut moves, one of them a
  * cut arc (`Cut | ArcSegment`, kind 160). Source byteLength 1000.
  */
@@ -1561,9 +1605,13 @@ export interface RendererOptionsHarness {
    * Mount one preview on a fresh canvas with a {@link SuiteStubWorker}, {@link makeSuiteStubGL} as `createRenderer`
    * and a synchronous `scheduleFrame`, then spread `rendererOptions` LAST into the adapter's own `rendererOptions`
    * (or `renderer`, for a lower-level API), so a probe's values win. Leave every other option at its default:
-   * the geometry probes need the default quality, which builds tubes.
+   * the geometry probes need the default quality, which builds tubes. Pass `ir` on to the worker as
+   * `new SuiteStubWorker(undefined, ir)`: a probe that needs a different IR supplies it (default {@link makeTestIR}).
    */
-  create(rendererOptions: Record<string, unknown>): Promise<RendererOptionsInstance> | RendererOptionsInstance;
+  create(
+    rendererOptions: Record<string, unknown>,
+    ir?: () => ToolpathIR
+  ): Promise<RendererOptionsInstance> | RendererOptionsInstance;
 }
 
 export interface RendererOptionsInstance {
@@ -1575,17 +1623,18 @@ export interface RendererOptionsInstance {
   dispose(): Promise<void> | void;
 }
 
-/** A probe shows its option reached the renderer; `constructOnly` records why an option has no cheap probe. */
-type RendererOptionProbe =
-  | { constructOnly: string }
-  | { run(h: RendererOptionsHarness, expect: TestApi['expect']): Promise<void> };
+/** A probe shows its option reached the renderer. */
+interface RendererOptionProbe {
+  run(h: RendererOptionsHarness, expect: TestApi['expect']): Promise<void>;
+}
 
 /** Mount with `opts`, parse the suite IR and let it settle; the caller reads the instance, then disposes it. */
 async function mountAndParse(
   h: RendererOptionsHarness,
-  opts: Record<string, unknown>
+  opts: Record<string, unknown>,
+  ir?: () => ToolpathIR
 ): Promise<RendererOptionsInstance> {
-  const a = await h.create(opts);
+  const a = await h.create(opts, ir);
   await a.settle();
   await a.parse(new Uint8Array(1_000));
   await a.settle();
@@ -1603,9 +1652,10 @@ async function settleUntil(a: RendererOptionsInstance, done: () => boolean): Pro
 /** Mount and parse with `opts`, then wait for the 3D build to finish (or the renderer to fail). */
 async function mountAndBuild3D(
   h: RendererOptionsHarness,
-  opts: Record<string, unknown>
+  opts: Record<string, unknown>,
+  ir?: () => ToolpathIR
 ): Promise<RendererOptionsInstance> {
-  const a = await mountAndParse(h, opts);
+  const a = await mountAndParse(h, opts, ir);
   await settleUntil(a, () => a.getState().activeQuality !== null || a.getState().error !== null);
   return a;
 }
@@ -1678,7 +1728,27 @@ async function geometryWorkersMade(h: RendererOptionsHarness, opts: Record<strin
   return made;
 }
 
-// `satisfies` the full key record: a listed option without a probe (or a reason) is a compile error.
+/** How many frames a 3D build of {@link makeTwoKindTestIR} (two chunks) asks `scheduleFrame` for, with `opts`. */
+async function buildFrames(h: RendererOptionsHarness, opts: Record<string, unknown>): Promise<number> {
+  let frames = 0;
+  const a = await mountAndBuild3D(
+    h,
+    {
+      scheduleFrame: (cb: () => void) => {
+        frames++;
+        cb();
+      },
+      ...opts
+    },
+    makeTwoKindTestIR
+  );
+  const built = a.getState().activeQuality !== null && a.getState().segmentCount === 13;
+  await a.dispose();
+  if (!built) throw new Error('suite: the two-kind 3D build never finished, so the frame count proves nothing');
+  return frames;
+}
+
+// `satisfies` the full key record: a listed option without a probe is a compile error.
 const RENDERER_OPTION_PROBES = {
   mode: {
     async run(h, expect) {
@@ -1756,8 +1826,13 @@ const RENDERER_OPTION_PROBES = {
     }
   },
   chunksPerTick: {
-    constructOnly:
-      'paces a build across scheduleFrame ticks; the suite IR is one chunk, so no tick count can tell it apart'
+    async run(h, expect) {
+      // Count mode: the two-kind IR is two chunks (extrude + wipe), so one chunk per tick takes one frame more
+      // than two per tick. (Unset is time-budget mode, which is not deterministic, so it is not compared.)
+      const one = await buildFrames(h, { chunksPerTick: 1 });
+      const two = await buildFrames(h, { chunksPerTick: 2 });
+      expect(one - two).toBe(1);
+    }
   }
 } satisfies Record<PreviewRendererOptionKey, RendererOptionProbe>;
 
@@ -1770,7 +1845,6 @@ export function runRendererOptionsSuite(api: TestApi, harness: RendererOptionsHa
   describe('renderer options reach the renderer (#634)', () => {
     for (const key of PREVIEW_RENDERER_OPTION_KEYS) {
       const probe: RendererOptionProbe = RENDERER_OPTION_PROBES[key];
-      if ('constructOnly' in probe) continue;
       it(key, () => probe.run(harness, expect));
     }
   });

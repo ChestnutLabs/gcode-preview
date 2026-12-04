@@ -72,13 +72,13 @@ describe('react <GcodePreview rendererOptions>', () => {
   runRendererOptionsSuite(
     { describe, it, expect },
     {
-      async create(rendererOptions) {
+      async create(rendererOptions, ir) {
         const canvas = document.createElement('canvas');
         const ref = createRef<GcodePreviewHandle>();
         const root = await render(() =>
           createElement(GcodePreview, {
             ref,
-            createWorker: () => new SuiteStubWorker(),
+            createWorker: () => new SuiteStubWorker(undefined, ir),
             rendererOptions: {
               createRenderer: () => makeSuiteStubGL(canvas),
               scheduleFrame: (f: () => void) => f(),
@@ -102,11 +102,11 @@ describe('react useGcodePreview({ renderer })', () => {
   runRendererOptionsSuite(
     { describe, it, expect },
     {
-      async create(rendererOptions) {
+      async create(rendererOptions, ir) {
         const canvas = document.createElement('canvas');
         let handle: GcodePreviewHandle | null = null;
         const options: UseGcodePreviewOptions = {
-          createWorker: () => new SuiteStubWorker(),
+          createWorker: () => new SuiteStubWorker(undefined, ir),
           renderer: {
             createRenderer: () => makeSuiteStubGL(canvas),
             scheduleFrame: (cb) => cb(),

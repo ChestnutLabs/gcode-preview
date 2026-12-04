@@ -31,7 +31,7 @@ describe('vue <GcodePreview :renderer-options>', () => {
   runRendererOptionsSuite(
     { describe, it, expect },
     {
-      async create(rendererOptions) {
+      async create(rendererOptions, ir) {
         const canvas = document.createElement('canvas');
         const comp = ref<{
           preview: {
@@ -46,7 +46,7 @@ describe('vue <GcodePreview :renderer-options>', () => {
             setup: () => () =>
               h(GcodePreview, {
                 ref: comp,
-                createWorker: () => new SuiteStubWorker(),
+                createWorker: () => new SuiteStubWorker(undefined, ir),
                 rendererOptions: {
                   createRenderer: () => makeSuiteStubGL(canvas),
                   scheduleFrame: (f: () => void) => f(),
@@ -79,12 +79,12 @@ describe('vue useGcodePreview({ renderer })', () => {
   runRendererOptionsSuite(
     { describe, it, expect },
     {
-      async create(rendererOptions) {
+      async create(rendererOptions, ir) {
         const canvas = document.createElement('canvas');
         const scope = effectScope();
         const preview = scope.run(() =>
           useGcodePreview({
-            createWorker: () => new SuiteStubWorker(),
+            createWorker: () => new SuiteStubWorker(undefined, ir),
             renderer: {
               createRenderer: () => makeSuiteStubGL(canvas),
               scheduleFrame: (cb) => cb(),

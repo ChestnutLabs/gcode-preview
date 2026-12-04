@@ -28,11 +28,11 @@ describe('<gcode-preview> rendererOptions', () => {
   runRendererOptionsSuite(
     { describe, it, expect },
     {
-      create(rendererOptions) {
+      create(rendererOptions, ir) {
         defineGcodePreview();
         const canvas = document.createElement('canvas');
         const el = document.createElement('gcode-preview') as GcodePreviewElement;
-        el.createWorker = () => new SuiteStubWorker();
+        el.createWorker = () => new SuiteStubWorker(undefined, ir);
         // Construction-time: set before connectedCallback creates the controller.
         el.rendererOptions = {
           createRenderer: () => makeSuiteStubGL(canvas),
