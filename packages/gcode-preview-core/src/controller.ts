@@ -988,6 +988,10 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
       lastIR = result.ir;
       lastMetadata = result.metadata;
       lastMachine = result.metadata?.machine;
+      // An observation that arrived during this parse started a tick owned by the OLD mapper; if it stayed,
+      // the first observation on the new mapper would find a timer and not start one, and the old timer
+      // would then stop itself (owner mismatch), leaving the new mapper without a tick.
+      stopProgressTick();
       mapper = createProgressMapper(
         result.ir,
         progressStaleAfterMs === undefined

@@ -221,6 +221,23 @@ describe('progressStaleAfterMs: the opt-in internal tick', () => {
     expect(mapped(events)).toHaveLength(before);
     controller.dispose();
   });
+
+  it('(d) the first observation on the fresh mapper, made before the old timer fires, gets its own tick', async () => {
+    let now = 0;
+    const { controller, events } = await make({ progressStaleAfterMs: 1000, progressClock: () => now });
+    const reparse = controller.parse(new Uint8Array(2_000));
+    controller.observeProgress(obs(0)); // OLD mapper: starts a tick owned by it
+    expect(vi.getTimerCount()).toBe(1);
+    await reparse; // the swap stops the old tick
+    expect(vi.getTimerCount()).toBe(0);
+    controller.observeProgress(obs(0)); // first observation on the NEW mapper, before any old timer could fire
+    expect(vi.getTimerCount()).toBe(1);
+    now = 60_000;
+    vi.advanceTimersByTime(60_000); // the stream ends here: only the tick can mark it stale
+    expect(mapped(events).at(-1)?.stale).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    controller.dispose();
+  });
 });
 
 describe('progressClock mismatch', () => {
