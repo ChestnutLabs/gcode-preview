@@ -155,6 +155,64 @@ describe('<GcodePreview> (react) wiring: props reach the controller', () => {
     await m.unmount();
   });
 
+  it('a null colorMode / theme at mount is the unset default: no throw, colorMode construction option undefined, nothing applied', async () => {
+    const m = await mount({ colorMode: null, theme: null });
+    expect(created[0].options.renderer).toMatchObject({ colorMode: undefined });
+    expect(calls('setColorMode')).toEqual([]);
+    expect(calls('setTheme')).toEqual([]);
+    await m.unmount();
+  });
+
+  it('clearing colorMode to null sends no setColorMode (its setter does not take null); a real value then applies', async () => {
+    const m = await mount({ colorMode: { mode: 'single', color: [1, 0, 0] } });
+    log.length = 0;
+    await m.set({ colorMode: null });
+    expect(calls('setColorMode')).toEqual([]);
+    await m.set({ colorMode: { mode: 'single', color: [0, 1, 0] } });
+    expect(calls('setColorMode')).toEqual(['setColorMode({"mode":"single","color":[0,1,0]})']);
+    await m.unmount();
+  });
+
+  it('clearing theme to null sends no setTheme (its setter does not take null); a real value then applies', async () => {
+    const m = await mount({ theme: { background: '#101010' } });
+    log.length = 0;
+    await m.set({ theme: null });
+    expect(calls('setTheme')).toEqual([]);
+    await m.set({ theme: { background: '#fff' } });
+    expect(calls('setTheme')).toEqual(['setTheme({"background":"#fff"})']);
+    await m.unmount();
+  });
+
+  it('a null buildVolume at mount does not throw: construction option undefined, no setBuildVolume', async () => {
+    const m = await mount({ buildVolume: null });
+    expect(created[0].options.renderer?.buildVolume).toBeUndefined();
+    expect(calls('setBuildVolume(')).toEqual([]);
+    await m.unmount();
+  });
+
+  it('clearing buildVolume to null sends no setBuildVolume (no throw); a real value then applies', async () => {
+    const m = await mount({ buildVolume: { x: 1, y: 2, z: 3 } });
+    log.length = 0;
+    await m.set({ buildVolume: null });
+    expect(calls('setBuildVolume(')).toEqual([]);
+    await m.set({ buildVolume: { x: 7, y: 8, z: 9 } });
+    expect(calls('setBuildVolume(')).toEqual(['setBuildVolume({"x":7,"y":8,"z":9})']);
+    await m.unmount();
+  });
+
+  it('a null view at mount applies nothing; clearing view to null sends no setView; a real value then applies', async () => {
+    const m = await mount({ view: null });
+    expect(calls('setView')).toEqual([]);
+    await m.set({ view: 'top' });
+    expect(calls('setView')).toEqual(['setView("top")']);
+    log.length = 0;
+    await m.set({ view: null });
+    expect(calls('setView')).toEqual([]);
+    await m.set({ view: 'iso' });
+    expect(calls('setView')).toEqual(['setView("iso")']);
+    await m.unmount();
+  });
+
   it('changes after mount apply, and clearing layerRange / progress resets them', async () => {
     const m = await mount({ layerRange: [1, 2], progress: { v: 1, timestampMs: 1, position: { byte: 1 } } });
     log.length = 0;

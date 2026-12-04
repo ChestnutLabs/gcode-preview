@@ -167,12 +167,12 @@ export interface GcodePreviewProps {
 }
 
 function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePreviewHandle>): ReactElement {
-  const isMachine = props.buildVolume !== undefined && 'bed' in props.buildVolume;
+  const isMachine = props.buildVolume != null && 'bed' in props.buildVolume;
   const preview = useGcodePreview({
     createWorker: props.createWorker,
     renderer: {
       mode: props.renderer,
-      buildVolume: isMachine ? undefined : (props.buildVolume as BuildVolumeDef | undefined),
+      buildVolume: isMachine ? undefined : ((props.buildVolume ?? undefined) as BuildVolumeDef | undefined),
       quality: props.quality ?? 'auto',
       qualityMode: props.qualityMode,
       progressivePreview: props.progressivePreview,
@@ -182,7 +182,7 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
       frameContent: props.frameContent ?? 'all',
       interactionQuality: props.interactionQuality ?? 'off',
       theme: props.theme,
-      colorMode: props.colorMode,
+      colorMode: props.colorMode ?? undefined,
       tube: props.tube,
       adjacentLayers: props.adjacentLayers,
       ...props.rendererOptions
@@ -362,7 +362,7 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
     preview.controls.setBuildVolumeCage(showVolumeCage ?? true);
   }, [showVolumeCage]);
   useEffect(() => {
-    if (colorMode !== undefined) preview.controls.setColorMode(colorMode);
+    if (colorMode != null) preview.controls.setColorMode(colorMode);
   }, [colorMode]);
   useEffect(() => {
     if (quality === undefined || quality === appliedRef.current.quality) return;
@@ -397,16 +397,16 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
     if (interactionQuality !== undefined) preview.controls.setInteractionQuality(interactionQuality);
   }, [interactionQuality]);
   useEffect(() => {
-    if (view !== undefined) preview.controls.setView(view);
+    if (view != null) preview.controls.setView(view);
   }, [view]);
   useEffect(() => {
     if (cameraState !== undefined && cameraState !== null) preview.controls.setCameraState(cameraState);
   }, [cameraState]);
   useEffect(() => {
-    if (theme !== undefined) preview.controls.setTheme(theme);
+    if (theme != null) preview.controls.setTheme(theme);
   }, [theme]);
   useEffect(() => {
-    if (buildVolume === undefined) return;
+    if (buildVolume == null) return;
     if ('bed' in buildVolume) {
       // A MachineGeometry is never a construction option, so it applies on every pass (incl. a StrictMode remount).
       preview.controls.setBuildVolume(buildVolume);
