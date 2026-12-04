@@ -186,6 +186,41 @@ describe('progressStaleAfterMs: the opt-in internal tick', () => {
     expect(mapped(events)).toHaveLength(before);
     controller.dispose();
   });
+
+  it('(a) stops when a later observation has no usable timestamp: no endless ticking', async () => {
+    const { controller, events } = await make({ progressStaleAfterMs: 1000, progressClock: () => 0 });
+    controller.observeProgress(obs(0));
+    expect(vi.getTimerCount()).toBe(1);
+    controller.observeProgress({ v: 1, state: 'printing', position: { byte: 20 } } as never);
+    expect(vi.getTimerCount()).toBe(0);
+    const before = mapped(events).length;
+    vi.advanceTimersByTime(600_000);
+    expect(mapped(events)).toHaveLength(before);
+    controller.observeProgress(obs(0));
+    expect(vi.getTimerCount()).toBe(1); // a valid observation restarts it
+    controller.dispose();
+  });
+
+  it('(a) a NaN timestamp stops the tick the same way', async () => {
+    const { controller } = await make({ progressStaleAfterMs: 1000, progressClock: () => 0 });
+    controller.observeProgress(obs(0));
+    controller.observeProgress(obs(Number.NaN));
+    expect(vi.getTimerCount()).toBe(0);
+    controller.dispose();
+  });
+
+  it('(b) an observation during a re-parse does not leave a tick on the fresh mapper', async () => {
+    const { controller, events } = await make({ progressStaleAfterMs: 1000, progressClock: () => 0 });
+    const reparse = controller.parse(new Uint8Array(2_000));
+    controller.observeProgress(obs(0)); // lands on the OLD mapper and starts a tick
+    expect(vi.getTimerCount()).toBe(1);
+    await reparse; // swaps in a fresh mapper (no timestamp: it can never go stale)
+    const before = mapped(events).length;
+    vi.advanceTimersByTime(600_000);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(mapped(events)).toHaveLength(before);
+    controller.dispose();
+  });
 });
 
 describe('progressClock mismatch', () => {

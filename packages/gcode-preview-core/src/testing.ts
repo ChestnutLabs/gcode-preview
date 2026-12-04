@@ -1289,8 +1289,8 @@ export function runComponentConformanceSuite(name: string, api: TestApi, harness
       await m2.unmount();
     });
 
-    // #614: the render-stats and mapped-progress events reach the consumer in its own idiom, as the SAME objects the
-    // handle returns; the two stale-tick options reach the controller.
+    // #614: the render-stats and mapped-progress events reach the consumer in its own idiom, as values equal to the
+    // ones the handle returns; the two stale-tick options reach the controller.
     it('the render stats reach the consumer, frozen and equal to what getRenderStats returns (#614)', async () => {
       const stats: unknown[] = [];
       const m = await harness.mount({

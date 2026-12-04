@@ -762,7 +762,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
    * After an observation: start the internal stale tick (once) when it is opted into. The clock is checked
    * against this observation first; a mismatch keeps the tick off and records a disclosure instead.
    */
-  function startProgressTick(obs: ProgressObservation): void {
+  function startProgressTick(obs: ProgressObservation, owner: ProgressMapper): void {
     // (No `disposed` check: dispose() clears the mapper, so observeProgress never gets here after it.)
     if (progressStaleAfterMs === undefined || progressTimer !== null) return;
     const skew = progressClock() - obs.timestampMs;
@@ -782,12 +782,15 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     }
     dropClockMismatch();
     const period = Math.min(1000, Math.max(250, progressStaleAfterMs / 4));
+    // Bound to the mapper it started on: a re-parse swaps in a fresh mapper that has no timestamp, and a
+    // mapper without one never goes stale, so a tick that outlived its mapper would run until dispose.
+    // (dispose() stops the tick before it nulls the mapper, so a null `mapper` is also `!== owner`.)
     progressTimer = setInterval(() => {
-      if (mapper === null) {
+      if (mapper !== owner) {
         stopProgressTick();
         return;
       }
-      const mapped = mapper.tick(progressClock());
+      const mapped = owner.tick(progressClock());
       publishProgress(mapped);
       if (mapped.stale) stopProgressTick();
     }, period);
@@ -1237,7 +1240,10 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
       if (mapper === null) return null;
       const mapped = mapper.observe(obs);
       publishProgress(mapped);
-      startProgressTick(obs);
+      // A running tick has no clock to check a stamp-less observation against, and the mapper stops going
+      // stale without a timestamp: end the tick (a later valid observation restarts it).
+      if (!Number.isFinite(obs.timestampMs)) stopProgressTick();
+      startProgressTick(obs, mapper);
       return mapped;
     },
     tickProgress: (nowMs) => {
