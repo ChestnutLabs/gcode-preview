@@ -487,14 +487,17 @@ export function runBehavioralSuite(name: string, api: TestApi, rawHarness: Adapt
         (e): e is Extract<PreviewEvent, { type: 'parse-complete' }> => e.type === 'parse-complete'
       );
       if (!done) throw new Error('no parse-complete event emitted');
-      expect(done.warnings.find((w) => w.code === 'unsupported-command')).toEqual({
-        code: 'unsupported-command',
-        message: "unsupported command 'm701' preserved as metadata",
-        severity: 'warn',
-        srcByte: 10,
-        count: 2,
-        params: { command: 'm701' }
-      });
+      // The portable Matchers have no deep equality: compare the exact JSON (keys, order and values).
+      expect(JSON.stringify(done.warnings.find((w) => w.code === 'unsupported-command'))).toBe(
+        JSON.stringify({
+          code: 'unsupported-command',
+          message: "unsupported command 'm701' preserved as metadata",
+          severity: 'warn',
+          srcByte: 10,
+          count: 2,
+          params: { command: 'm701' }
+        })
+      );
       await a.dispose();
     });
 
