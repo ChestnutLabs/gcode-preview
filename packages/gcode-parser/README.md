@@ -59,10 +59,12 @@ every code into a category.
   new GcodeParseSession({ worker: createInThreadWorker });
   ```
 
-  The parse yields between chunks but still shares the thread: in our measurement a 17 MB file blocked
-  the main thread for 3.9 s in total, with gaps of up to 291 ms between frames. That is why the worker
-  stays the default, and interactive pages should keep it. `terminate()` on the in-thread worker cancels at the next check; it cannot kill
-  running work. `createBatteriesHandlerOptions()` from the same entry is the built-in adapter set
+  The parse yields between chunks but still shares the thread. Measured in Node (vitest, gcode-parser
+  test suite) on a 17 MB G-code file: the parse took 3.9 s and let the event loop run only about 70
+  times, with up to 291 ms between turns. Container decoding (`.bgcode`, 3MF) and the final pass do not
+  yield at all, and a cancel takes effect only at the next check. On a page that means visible freezes,
+  which is why the worker stays the default. `terminate()` on the in-thread worker cancels at the next
+  check; it cannot kill running work. `createBatteriesHandlerOptions()` from the same entry is the built-in adapter set
   for a custom worker: `createWorkerHandler(post, createBatteriesHandlerOptions())`.
 
 Wire options accept dialect selection, container/plate selection (`plate` for multi-plate
