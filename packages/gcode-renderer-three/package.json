@@ -67,7 +67,8 @@
     "@chestnutlabs/toolpath-core": "0.24.0"
   },
   "devDependencies": {
-    "@types/three": "0.178.0"
+    "@types/three": "0.178.0",
+    "esbuild": "0.28.2"
   },
   "peerDependencies": {
     "three": "^0.178.0"

@@ -74,6 +74,7 @@ describe('package boundaries (DD-002 §5)', () => {
       'computeSegmentBounds',
       'computeToolpathTime',
       'createProgressMapper',
+      'describeWorkerError',
       'emptyBounds',
       'isHousekeepingRole',
       'lineAtByte',

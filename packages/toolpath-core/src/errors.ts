@@ -184,6 +184,38 @@ export function classifyError(e: unknown): ErrorClassification {
 }
 
 /**
+ * A readable reason for a worker `error` event, instead of `[object Event]`. A browser `ErrorEvent` carries
+ * `message` and, sometimes, `filename`/`lineno`; a cross-origin, CSP or out-of-memory failure often carries
+ * neither. It never guesses a cause the event doesn't state.
+ *
+ * @internal Shared by the parser session and the geometry pool; not part of the supported API.
+ */
+export function describeWorkerError(err: unknown): string {
+  if (err instanceof Error && err.message !== '') return err.message;
+  if (typeof err === 'object' && err !== null) {
+    const { message, filename, lineno } = err as { message?: unknown; filename?: unknown; lineno?: unknown };
+    const where =
+      typeof filename === 'string' && filename !== ''
+        ? typeof lineno === 'number' && lineno > 0
+          ? `${filename}:${lineno}`
+          : filename
+        : '';
+    if (typeof message === 'string' && message !== '') return where !== '' ? `${message} (${where})` : message;
+    if (where !== '') return `error at ${where}`;
+  }
+  // A string, or a value with its own toString(): its text. Never the `[object Event]` placeholder.
+  if (err !== null && err !== undefined) {
+    try {
+      const text = String(err);
+      if (text !== '' && !/^\[object [^\]]*\]$/.test(text)) return text;
+    } catch {
+      // unprintable (a throwing toString, a null-prototype object): no detail
+    }
+  }
+  return 'the browser gave no detail';
+}
+
+/**
  * A structured disclosure: what a build leaves out, as a stable `code` plus its numbers, for consumers
  * that write their own (translated) sentence. Sits next to the English disclosure text, which stays.
  * Codes are kebab-case like parse warning codes; `params` keys are documented per code where emitted.

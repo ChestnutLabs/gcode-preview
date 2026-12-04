@@ -250,7 +250,10 @@ describe('DD-028 renderer pool wiring', () => {
     const stats = failed.getRenderStats();
     expect(stats?.buildParallelism).toBe('main');
     expect(stats?.geometryMode).toBe('tubes');
-    expect(stats?.disclosures.some((d) => /pool→serial-tubes/.test(d))).toBe(true);
+    expect(stats?.disclosures).toEqual(['pool→serial-tubes: the browser gave no detail']);
+    expect(stats?.disclosureRecords).toEqual([
+      { code: 'pool-serial-tubes', params: { reason: 'the browser gave no detail' } }
+    ]);
     expect(failed.chunkMeshes.length).toBe(serial.chunkMeshes.length);
     expect(tubeVertexTotal(failed)).toBe(tubeVertexTotal(serial));
     failed.dispose();
