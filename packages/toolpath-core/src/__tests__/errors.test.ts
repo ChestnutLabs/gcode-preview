@@ -116,6 +116,8 @@ describe('classifyError (#611)', () => {
       E_CONTAINER_ZIP64: 'unsupported',
       E_CONTROL_REJECTED: 'fault',
       E_DISPOSED: 'fault',
+      E_ENCODE_FAILED: 'fault',
+      E_ENCODE_UNSUPPORTED: 'unsupported',
       E_FRAME_CONTENT_UNAVAILABLE: 'fault',
       E_GEOMETRY_BUILD: 'fault',
       E_INTERNAL: 'fault',
@@ -155,6 +157,6 @@ describe('classifyError (#611)', () => {
 
   it('ERROR_CODES lists exactly the keys of the category map, sorted', () => {
     expect([...ERROR_CODES]).toEqual(Object.keys(ERROR_CODE_CATEGORY).sort());
-    expect(ERROR_CODES.length).toBe(62);
+    expect(ERROR_CODES.length).toBe(64);
   });
 });
