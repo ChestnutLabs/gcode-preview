@@ -1031,7 +1031,9 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
     let repeats = 1;
     if (l !== undefined) {
       if (Number.isInteger(l) && l >= 1) {
-        const left = Math.max(0, programBudget.limit - programBudget.used);
+        // Never negative here: only the interpreter's stopping charge takes `used` past `limit`, and that
+        // halts the program before any later line (so any cycle) runs.
+        const left = programBudget.limit - programBudget.used;
         const granted = drawFromBudget(programBudget, l);
         repeats = Math.max(granted, 1);
         if (repeats < l) {
