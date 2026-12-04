@@ -278,7 +278,7 @@ It goes by the `code` alone, never by the error's class. A code it doesn't know 
 Parse warnings are a separate channel: `{ code, message, severity }` records on the parse result and the
 `parse-complete` event. They don't stop a parse and aren't errors. Some codes also carry `params`, the
 numbers and names in the message, so you can write your own text. Every adapter passes them through
-unchanged. See [Capabilities & warnings on `ready`](recipes.md#capabilities--warnings-on-ready).
+unchanged. See "Capabilities & warnings on `ready`" in [Recipes](recipes.md).
 
 ### A 2D-only app
 
