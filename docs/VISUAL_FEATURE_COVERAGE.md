@@ -160,6 +160,9 @@ are now closed:
 - **studio@2 (v0.25.0).** `studioTheme(mode)` now returns look version 2 (a darker 2 mm plate, grid and outline
   retuned). All eight app-UI shots were recaptured on it. `studioTheme(mode, { version: 1 })` keeps the old look; it
   has no image of its own, because the old shots showed it until this release and it is a pin, not a new feature.
+- **v0.25.0 review.** New rows for disclosure records, the inline geometry worker, pen-plotter pen state, the
+  file-wide program budget, `detectPreviewKind`, `renderStill` `encode`, in-thread parsing and the error-code contract.
+  Only pen state has a picture worth adding (still open, see its row); the others are data contracts or build paths.
 - **Reproducibility / release gate:** `docs:shots` (capability renders) and `docs:shots:app` (app-UI)
   regenerate the media; the RELEASE_REVIEW Visual disposition now explicitly covers app-UI + live-demo
   parity so a future cut can't advertise a stale UI (see the release template).
@@ -215,10 +218,12 @@ are now closed:
 | Renderer build stages (`stage` event) | ✅ | ❌ | — | ✅ (prose) | gallery | concept-workers | needs animation |
 | Interaction-aware quality | ✅ | ❌ | — | ✅ (prose) | gallery | concept-workers | needs animation |
 | Disclosed decimation / degradation | ✅ | ✅ (disclosure) | — | ✅ (prose) | gallery | concept-workers | needs screenshot (disclosure text) |
+| Disclosure records (`{ code, params }`: `state.disclosures`, adapter disclosure callbacks, `getRenderStats().disclosureRecords`, #611) | ✅ | ❌ | — | — | — | adapters | not visually meaningful: the same disclosure as the row above, as data for an app's own UI |
 | 2D unsupported-setting notice (`renderer-unsupported` event, #520) | ✅ | ❌ (Feature Lab is 3D-only) | — | — | — | adapters | not visually meaningful: an event with a text message, no 3D view to show; documented in the adapters events table |
 | Render diagnostics (`getRenderStats`) | ✅ | ✅ (panel) | `app-diagnostics` | ✅ | gallery | concept-workers | covered — current Feature Lab Diagnostics tab (capability badges + stats) in the gallery |
 | Parse notes (parser + dialect warnings, grouped by code) | ✅ | ✅ (Diagnostics tab) | `app-diagnostics` | ✅ | gallery | concept-ir-capabilities | covered — Feature Lab Diagnostics tab lists each warning code with a count and its first message; `unsupported-command` gets a generic label with the first message as an example |
 | Geometry worker pool (parallel tubes) | ✅ | ❌ | — | mention | gallery | concept-workers | not visually meaningful (diagnostics panel proxies it) |
+| Inline geometry worker (`gcode-renderer-three/inline-worker`, any bundler, #625; `renderStill` / `ToolpathRenderer` only this release) | ✅ | ❌ | — | — | — | concept-workers | not visually meaningful: draws the same tubes; Diagnostics shows pool vs serial build |
 | WebGL context-loss recovery | ✅ | ❌ | — | mention | — | — | not visually meaningful |
 
 ## 5. Cameras & presentation
@@ -272,6 +277,8 @@ are now closed:
 | `( … )` comments ignored on plain lines (#544) | ✅ | ❌ | — | — | — | motion-coverage | not visually meaningful: a parse correctness fix (no stray move), nothing new to show |
 | Cut moves frame the work (CNC/laser/plotter `bounds`, #575; travel-only framing, see-through plate and no contact shadow for files with no printing moves, #580/#587) | ✅ | Feature Lab (Easel CNC sample) | `app-cnc-cut-framing` | — | — | concept-dialects-containers + guide-looks-lens-plate | covered — the shot shows the camera centred on the work and the plate see-through, with Travel moves off and Cut moves on (#597). The doc-theme CNC renders (`cnc-cut-vs-rapid`, `parametric-bolt-circle`) set their own camera and use no plate; `cnc-cut-vs-rapid` re-rendered byte-identical and `parametric-bolt-circle` was regenerated (the plunge strokes at the hole ends are now cut-coloured, #597) |
 | Canned-cycle preliminary Z-up move (#569) | ✅ | ❌ | — | — | — | concept-dialects-containers | not visually meaningful: one short vertical travel segment at a hole's start, no new control or panel |
+| Pen-plotter pen state (`parseOptions.pen`: `M280` servo angle or Z height, #619) | ✅ | ❌ | — | — | — | concept-ir-capabilities | needs screenshot (pen-down strokes as cuts vs pen-up travel) + needs demo exposure |
+| File-wide program budget (`maxProgramIterations` shared by canned-cycle `L` repeats and O-word loops, #628) | ✅ | ❌ | — | mention | — | concept-parametric-programs | not visually meaningful: a parse bound, reported as a `canned-cycle-repeat-limit` warning |
 | Validation tiers (validated vs experimental) | ✅ | validate page | — | ✅ (prose) | gallery (CNC) | compatibility | not visually meaningful (prose/table) |
 | Parametric RS274NGC programs (params/expr/O-word/subs) | ✅ | ✅ (fixture) | `parametric-bolt-circle` | ✅ | gallery (CNC) | concept-parametric-programs | covered — demo fixture + media + README + gallery (program paired with geometry) |
 
@@ -282,6 +289,7 @@ are now closed:
 | `.gcode` plain | ✅ | ✅ | (all) | ✅ | — | concept-dialects-containers | covered (table) |
 | `.gcode.3mf` container + multi-plate | ✅ | ✅ | — | ✅ | gallery | concept-dialects-containers | needs screenshot |
 | `.bgcode` (Prusa binary) | ✅ | ❌ | — | ✅ | — | concept-dialects-containers | not visually meaningful (table) |
+| Viewer routing (`detectPreviewKind`: toolpath vs model, sliced vs source 3MF, #622) | ✅ | ❌ | — | — | — | concept-dialects-containers | not visually meaningful: returns which viewer a file belongs in |
 | Slicer/controller recognition | ✅ | ✅ | — | ✅ | — | compatibility | not visually meaningful (table) |
 | Object / feature classification (model vs housekeeping) | ✅ | ❌ | — | mention | gallery | concept-ir-capabilities | needs demo exposure + needs comparison |
 | Slice metadata panel (filament, usage, estimate, thumbnails) | ✅ | ✅ | — | mention | gallery | concept-dialects-containers | needs screenshot |
@@ -294,8 +302,11 @@ are now closed:
 | Vue / React / Svelte / Web Component adapters | ✅ | two-tier examples + Feature Lab + **live demos on Pages** | `app-control-panel` | ✅ (table) | homepage + gallery | adapters | covered — each adapter has a minimal + showcase example, all runnable on the Pages demos site |
 | Capability-aware consumer UX (gated modes + reasons, confidence tiers, contextual controls) | ✅ | Feature Lab + 4 showcases | `app-appearance`, `app-diagnostics` | ✅ | gallery + README | adapters | covered — app-UI shots show gated modes + capability badges (captured by capture-app.mjs) |
 | Headless toolpath still (`renderStill`) | ✅ | still page | — | ✅ | gallery | reference/still-render | needs screenshot (server-thumbnail context) |
+| `renderStill` image bytes (`encode`: PNG / WebP, #629) | ✅ | ❌ | — | — | — | reference/still-render | not visually meaningful: the same still, returned as encoded bytes |
 | Headless model still (`renderModelStill`) | ✅ | model page | `model-render-stl-3mf` | ✅ | gallery | model-renderer README | covered |
 | Off-thread parsing / cancellation / limits | ✅ | ✅ | — | ✅ (prose) | — | concept-workers | not visually meaningful |
+| In-thread parsing (`gcode-parser/in-thread`, #621) | ✅ | ❌ | — | — | — | concept-workers, gcode-parser README | not visually meaningful: same parse result, no worker |
+| Stable error codes + `classifyError()` (#611) | ✅ | ❌ | — | — | — | adapters | not visually meaningful: an error contract an app maps to its own messages |
 
 ---
 
