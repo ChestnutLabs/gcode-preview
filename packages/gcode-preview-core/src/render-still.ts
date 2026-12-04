@@ -137,11 +137,11 @@ export interface RenderStillOptions {
    *  `Worker` is available and `geometryConcurrency !== 'off'`. */
   createGeometryWorker?: () => GeometryWorkerLike;
   /**
-   * Return the still as encoded image bytes in `result.image` (PNG, or WebP with a quality). Omit and
+   * Return the still as encoded image bytes in `result.image` (PNG, or WebP with a quality). Omit (or pass `null`) and
    * `result.image` is absent: the caller reads pixels from `canvas` as before. A browser that cannot
    * produce the requested type rejects with `E_ENCODE_UNSUPPORTED` rather than handing back another format.
    */
-  encode?: RenderStillEncode;
+  encode?: RenderStillEncode | null;
 }
 
 /**
@@ -314,7 +314,7 @@ function checkStillOptions(options: RenderStillOptions, width: number, height: n
     checkPoint('position', pose.position);
     checkPoint('target', pose.target);
   }
-  if (options.encode !== undefined) checkEncode(options.encode);
+  if (options.encode != null) checkEncode(options.encode);
   if (options.scrub !== undefined && options.scrub !== null) checkClip('scrub', options.scrub);
   if (options.layerRange !== undefined) {
     checkClip('layerRange[0]', options.layerRange[0]);
@@ -485,7 +485,7 @@ export async function renderStill(
     renderer.render();
 
     // Encode before dispose, while the preserved drawing buffer is still the final frame.
-    const image = options.encode === undefined ? undefined : await encodeCanvas(canvas, options.encode);
+    const image = options.encode == null ? undefined : await encodeCanvas(canvas, options.encode);
 
     return {
       canvas,

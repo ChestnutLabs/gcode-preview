@@ -1,5 +1,6 @@
 ---
 '@chestnutlabs/gcode-preview-core': minor
+'@chestnutlabs/toolpath-core': minor
 ---
 
 `renderStill` can return the still as image bytes: pass `encode: { type: 'image/png' }` (the default type) or `encode: { type: 'image/webp', quality: 0.8 }` and read `result.image.bytes` and `result.image.type`.

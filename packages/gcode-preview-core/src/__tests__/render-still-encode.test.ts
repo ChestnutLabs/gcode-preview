@@ -220,3 +220,38 @@ describe('renderStill encode (#612b)', () => {
     expect(disposes).toBe(1);
   });
 });
+
+describe('renderStill encode ordering and null (#629 R2)', () => {
+  it('encodes after the final render, so a camera pose is what the bytes show', async () => {
+    const log: string[] = [];
+    const base = makeConvertCanvas();
+    const canvas = base.canvas as unknown as { convertToBlob: (o: { type: string }) => Promise<Blob> };
+    const realConvert = canvas.convertToBlob.bind(canvas);
+    canvas.convertToBlob = (o) => {
+      log.push('encode');
+      return realConvert(o);
+    };
+    const result = await renderStill(makeTestIR(), {
+      canvas: base.canvas,
+      createRenderer: (c) => ({ ...gl(c), render: () => void log.push('render') }),
+      camera: { position: [50, -80, 60], target: [50, 50, 0] },
+      encode: {}
+    });
+    expect(result.image?.type).toBe('image/png');
+    expect(log.filter((l) => l === 'encode')).toEqual(['encode']);
+    expect(log.lastIndexOf('render')).toBeGreaterThanOrEqual(0);
+    expect(log.indexOf('encode')).toBe(log.length - 1);
+    expect(log.lastIndexOf('render')).toBe(log.length - 2);
+  });
+
+  it('encode: null is absent: no image, no throw, no encoder call', async () => {
+    const { canvas, calls } = makeConvertCanvas();
+    const result = await renderStill(makeTestIR(), {
+      canvas,
+      createRenderer: gl,
+      encode: null
+    });
+    expect('image' in result).toBe(false);
+    expect(calls).toEqual([]);
+  });
+});
