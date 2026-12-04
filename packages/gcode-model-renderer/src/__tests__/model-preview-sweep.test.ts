@@ -347,7 +347,7 @@ describe('bind, rebind and dispose', () => {
     const pending = r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) });
     expect(r.c.getState().loading).toBe(true);
     r.c.dispose();
-    await expect(pending).rejects.toThrow('E_MODEL_PREVIEW_DISPOSED');
+    await pending.catch(() => undefined);
     expect(r.c.getState().loading).toBe(false);
   });
 

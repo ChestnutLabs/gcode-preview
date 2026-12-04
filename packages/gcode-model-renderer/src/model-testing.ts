@@ -497,6 +497,23 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
       expect(outcome).toBe('E_MODEL_PREVIEW_DISPOSED');
     });
 
+    it('dispose while a setSource is in flight ends loading in the adapter state too (#607)', async () => {
+      const a = await harness.create();
+      // No settle: the dispose lands while the load is still running. (Not every adapter can show `loading: true`
+      // mid-flight — React's state is committed per render — so only the after-dispose state is asserted.)
+      const load = a.controls.setSource(makeStlModelSource()).catch(() => undefined);
+      await a.dispose();
+      await load;
+      await a.settle();
+      let loading: boolean;
+      try {
+        loading = a.getState().loading;
+      } catch {
+        loading = false; // an adapter that drops its state with the element (the Web Component) has nothing to show
+      }
+      expect(loading).toBe(false);
+    });
+
     it('exposes the full model controls contract on every adapter (parity guard)', async () => {
       const a = await harness.create();
       await a.settle();
