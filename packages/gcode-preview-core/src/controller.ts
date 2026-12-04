@@ -782,14 +782,9 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     }
     dropClockMismatch();
     const period = Math.min(1000, Math.max(250, progressStaleAfterMs / 4));
-    // Bound to the mapper it started on: a re-parse swaps in a fresh mapper that has no timestamp, and a
-    // mapper without one never goes stale, so a tick that outlived its mapper would run until dispose.
-    // (dispose() stops the tick before it nulls the mapper, so a null `mapper` is also `!== owner`.)
+    // Bound to the mapper it started on. Every place that replaces or drops the mapper (parse() before it
+    // swaps, dispose()) stops the tick first, so the timer never outlives `owner` and needs no identity check.
     progressTimer = setInterval(() => {
-      if (mapper !== owner) {
-        stopProgressTick();
-        return;
-      }
       const mapped = owner.tick(progressClock());
       publishProgress(mapped);
       if (mapped.stale) stopProgressTick();
