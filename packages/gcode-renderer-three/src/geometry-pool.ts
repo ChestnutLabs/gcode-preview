@@ -5,6 +5,7 @@
  * synchronous fake and Node uses a `worker_threads` adapter. Memory-aware backpressure and the renderer
  * wiring land in the follow-up phase; this module is the measurable core.
  */
+import { describeWorkerError } from '@chestnutlabs/toolpath-core';
 import type { GeometryBuildError, GeometryBuildRequest, GeometryBuildResponse } from './geometry-worker-core.js';
 
 /** Minimal duck-typed worker surface the pool drives (a Web Worker, a worker_threads shim, or a fake). */
@@ -61,27 +62,43 @@ export class GeometryWorkerPool {
     readonly size: number,
     createWorker: () => GeometryWorkerLike
   ) {
-    for (let i = 0; i < Math.max(1, size); i++) {
-      const w = createWorker();
-      w.onmessage = (ev) => {
-        const p = this.current.get(w);
-        // A reply for a request that is no longer the worker's live one (its build was superseded) must not
-        // settle the live request: it would hand the old build's geometry to the new build's chunk.
-        if (p === undefined || ev.data.id !== p.wireId) return;
-        this.current.delete(w);
-        // An id-matched kernel failure rejects exactly the request it answers; a stale one was dropped above.
-        if ('error' in ev.data) p.reject(new Error(ev.data.error));
-        else p.resolve({ ...ev.data, id: p.callerId });
-      };
-      const fail = (err: unknown): void => {
-        const p = this.current.get(w);
-        this.current.delete(w);
-        p?.reject(err instanceof Error ? err : new Error(String(err)));
-      };
-      w.onerror = fail;
-      w.onmessageerror = fail;
-      this.workers.push(w);
+    try {
+      for (let i = 0; i < Math.max(1, size); i++) this.workers.push(this.attach(createWorker()));
+    } catch (err) {
+      // Worker k failed to start: the pool is never returned, so nobody could dispose() workers 0..k-1.
+      // terminate() also revokes an inline worker's blob URL. A throwing terminate() must not hide `err`.
+      for (const w of this.workers) {
+        try {
+          w.terminate();
+        } catch {
+          // best effort
+        }
+      }
+      throw err;
     }
+  }
+
+  /** Wire one worker's message/error handlers to the pool's per-worker in-flight request. */
+  private attach(w: GeometryWorkerLike): GeometryWorkerLike {
+    w.onmessage = (ev) => {
+      const p = this.current.get(w);
+      // A reply for a request that is no longer the worker's live one (its build was superseded) must not
+      // settle the live request: it would hand the old build's geometry to the new build's chunk.
+      if (p === undefined || ev.data.id !== p.wireId) return;
+      this.current.delete(w);
+      // An id-matched kernel failure rejects exactly the request it answers; a stale one was dropped above.
+      if ('error' in ev.data) p.reject(new Error(ev.data.error));
+      else p.resolve({ ...ev.data, id: p.callerId });
+    };
+    const fail = (err: unknown): void => {
+      const p = this.current.get(w);
+      this.current.delete(w);
+      // A worker `error` is an Event, not an Error: say what it states (never `[object Event]`) and keep it as `cause`.
+      p?.reject(err instanceof Error ? err : new Error(describeWorkerError(err), { cause: err }));
+    };
+    w.onerror = fail;
+    w.onmessageerror = fail;
+    return w;
   }
 
   /** Dispatch one request to one worker; settles when that worker replies or errors. */

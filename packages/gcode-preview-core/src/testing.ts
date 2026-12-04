@@ -10,6 +10,7 @@
 import {
   MoveKind,
   ToolpathIRBuilder,
+  type DisclosureRecord,
   type MachineGeometry,
   type MappedProgress,
   type ProgressObservation,
@@ -273,6 +274,7 @@ const STATE_KEYS: Record<keyof GcodePreviewState, true> = {
   layerCount: true,
   segmentCount: true,
   disclosure: true,
+  disclosures: true,
   totalTimeMs: true,
   timeEstimateSource: true,
   availableColorModes: true,
@@ -939,6 +941,13 @@ export interface ComponentHarness {
       onBuildComplete: (segments: number) => void;
       onDisclosure: (text: string) => void;
       /**
+       * The component's structured disclosure records (#611), as its idiom delivers them: React's
+       * `onDisclosure` second argument, Vue's `disclosure` emit second argument, the element's
+       * `disclosure` event `detail.records`, Svelte's `disclosures` event. Optional so existing harnesses
+       * keep compiling; the #611 case fails with an explicit message without it.
+       */
+      onDisclosures?: (records: readonly DisclosureRecord[]) => void;
+      /**
        * The component's renderer-unsupported callback/event (#520), with its `feature` and `message`. Optional
        * so existing harnesses keep compiling; the #520 cases fail with an explicit message without it.
        */
@@ -1131,6 +1140,48 @@ export function runComponentConformanceSuite(name: string, api: TestApi, harness
       );
       expect(JSON.stringify(log.filter((l) => l.startsWith('ready ')))).toBe('["ready 13"]');
       await m.unmount();
+    });
+
+    it('the disclosure records reach the consumer in its own idiom, per build (#611)', async () => {
+      const log: string[] = [];
+      const m = await harness.mount({
+        onReady: () => undefined,
+        onBuildComplete: (segments) => log.push(`build ${segments}`),
+        onDisclosure: () => undefined,
+        onDisclosures: (records) => log.push(`records ${JSON.stringify(records)}`)
+      });
+      await m.settle();
+      await m.emitBuild(3, 9);
+      await m.settle();
+      await m.emitBuild(1, 12);
+      await m.settle();
+      requireDisclosuresWired(log);
+      expect(JSON.stringify(log)).toBe(
+        JSON.stringify([
+          'build 9',
+          'records [{"code":"decimated","params":{"every":3,"segments":9}}]',
+          'build 12',
+          'records []'
+        ])
+      );
+      await m.unmount();
+
+      // 2D, a file with non-finite segments: the count as a record.
+      const log2: string[] = [];
+      const m2 = await harness.mount(
+        {
+          onReady: () => undefined,
+          onBuildComplete: () => undefined,
+          onDisclosure: () => undefined,
+          onDisclosures: (records) => log2.push(JSON.stringify(records))
+        },
+        { renderer: '2d', ir: makeNonFiniteTestIR }
+      );
+      await m2.settle();
+      await m2.parse(new Uint8Array(1_000));
+      await m2.settle();
+      expect(JSON.stringify(log2)).toBe(JSON.stringify(['[{"code":"non-finite-skipped","params":{"count":3}}]']));
+      await m2.unmount();
     });
 
     it("2D: a Cut-only (CNC) file draws its Cut moves, and the 'cut' toggle hides and restores them (#588)", async () => {
@@ -1395,6 +1446,13 @@ export function runComponentConformanceSuite(name: string, api: TestApi, harness
       await m.unmount();
     });
   });
+}
+
+/** The #611 case needs `onDisclosures` wired; a harness without it fails with this, not a bare diff. */
+function requireDisclosuresWired(log: readonly string[]): void {
+  if (!log.some((l) => l.startsWith('records '))) {
+    throw new Error('harness must implement onDisclosures (#611): no disclosure records reached it');
+  }
 }
 
 /** The #520 cases need the optional callback wired; a harness without it fails with this, not a bare diff. */

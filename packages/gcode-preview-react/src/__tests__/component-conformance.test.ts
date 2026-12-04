@@ -53,7 +53,10 @@ runComponentConformanceSuite(
           },
           onReady: (e) => cb.onReady(e.segments),
           onBuildComplete: (e) => cb.onBuildComplete(e.segments),
-          onDisclosure: (text) => cb.onDisclosure(text),
+          onDisclosure: (text, records) => {
+            cb.onDisclosure(text);
+            cb.onDisclosures?.(records);
+          },
           onRendererUnsupported: (e) => cb.onRendererUnsupported?.(e.feature, e.message),
           onError: (e) => cb.onError?.(e),
           onParseError: (e) => cb.onParseError?.(e)

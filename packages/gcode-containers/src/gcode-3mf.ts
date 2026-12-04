@@ -79,7 +79,8 @@ export interface OpenedContainer {
 }
 
 const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
-const PLATE_RE = /^metadata\/plate_(\d+)\.gcode$/;
+/** @internal Plate payload entries (canonical names); shared with the preview-kind detector. */
+export const PLATE_RE = /^metadata\/plate_(\d+)\.gcode$/;
 /** Settings keys copied into metadata.raw — a whitelist, never the whole config. */
 const RAW_WHITELIST = [
   'printer_model',

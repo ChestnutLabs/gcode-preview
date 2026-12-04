@@ -52,6 +52,46 @@ likewise hardened against zip-bombs and path traversal.
   Vite resolves it out of the box.
 - **Custom:** pass **`createWorker`** for a slim build, custom dialect adapters, other bundlers, or
   strict-CSP environments. Both paths are first-class.
+- **No worker at all:** `@chestnutlabs/gcode-parser/in-thread` parses on the calling thread with the same
+  batteries set, limits, warnings and error codes, for hosts with no usable module Worker (a thumbnail
+  sidecar, tests, Node). `parseInThread(bytes, options)` returns the same result as a worker parse, and
+  `createInThreadWorker` goes anywhere a worker factory is accepted. It still shares the thread, so
+  interactive pages should keep the default worker. See the
+  [parser README](https://github.com/ChestnutLabs/gcode-preview/blob/dev/packages/gcode-parser/README.md#workers).
+
+## Parallel tube building without bundler worker support
+
+The geometry pool's worker is a file next to the renderer package, found with
+`new URL('./geometry-worker.js', import.meta.url)`. Whether your bundler ships that file decides whether the pool
+can start:
+
+| Bundler | Default factory (`new URL` worker) | `createInlineGeometryWorker` |
+| --- | --- | --- |
+| Vite | Works: emits the worker file | Works |
+| webpack 5 | Works: emits the worker file | Works |
+| esbuild | The worker 404s: the URL is left unresolved | Works |
+| Rollup (no worker plugin) | The worker 404s: the URL is left unresolved | Works |
+
+When it can't start, nothing breaks. The renderer builds the same tubes on the main thread and says so in its
+build disclosures (`pool→serial-tubes`). To keep the parallel build on esbuild or Rollup, pass the inline factory:
+
+```ts
+import { createInlineGeometryWorker } from '@chestnutlabs/gcode-renderer-three/inline-worker';
+
+// renderStill({ createGeometryWorker: createInlineGeometryWorker, ... })
+// new ToolpathRenderer({ createGeometryWorker: createInlineGeometryWorker, ... })
+```
+
+> In this release the interactive viewer (`createGcodePreview` and the Vue, React, Svelte and Web Component
+> adapters) always uses the default worker factory and does not take `createGeometryWorker`. On esbuild or plain
+> Rollup it builds the tubes on the main thread, with the same output and a `pool→serial-tubes` disclosure.
+
+It carries the worker as a small string (about 3.3 KB). The worker is a `blob:` URL, so a page with a
+Content-Security-Policy needs `worker-src blob:`, or `blob:` in the `child-src` / `script-src` fallback. Without it,
+`createInlineGeometryWorker` may throw `WorkerUnavailableError` (`code: 'E_WORKER_UNAVAILABLE'`), or the worker may fail
+asynchronously (browsers check the CSP when the worker script is fetched, after the constructor returns). Either way the
+renderer falls back to the main-thread build above. To ship the worker file yourself, import
+`@chestnutlabs/gcode-renderer-three/geometry-worker`.
 
 ## Rendering performance
 

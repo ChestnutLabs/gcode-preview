@@ -11,7 +11,7 @@
  * strictly a last-resort backstop, asserted against in tests.
  */
 import type { ParseResult } from './parse.js';
-import type { ToolpathIR } from '@chestnutlabs/toolpath-core';
+import { describeWorkerError, type ToolpathIR } from '@chestnutlabs/toolpath-core';
 import { isReadableStreamLike } from './streaming.js';
 import { PROTOCOL_VERSION, type ParseInputWire, type WireParseOptions, type WorkerResponse } from './protocol.js';
 
@@ -213,10 +213,9 @@ export class GcodeParseSession {
           this.settle(
             active,
             undefined,
-            new ParseSessionError(
-              'E_WORKER_CRASHED',
-              `worker crashed: ${err instanceof Error ? err.message : String(err)}`
-            )
+            new ParseSessionError('E_WORKER_CRASHED', `worker crashed: ${describeWorkerError(err)}`, undefined, {
+              cause: err
+            })
           );
         }
       };

@@ -171,7 +171,7 @@ export class GcodePreviewElement extends HTMLElement {
   }
   set colorMode(v: ColorMode | undefined) {
     this._colorMode = v;
-    if (this.controller !== null && v !== undefined) this.controller.controls.setColorMode(v);
+    if (this.controller !== null && v != null) this.controller.controls.setColorMode(v);
   }
   get tube(): TubeOptions | undefined {
     return this._tube;
@@ -184,7 +184,7 @@ export class GcodePreviewElement extends HTMLElement {
   }
   set theme(v: Theme | undefined) {
     this._theme = v;
-    if (this.controller !== null && v !== undefined) this.controller.controls.setTheme(v);
+    if (this.controller !== null && v != null) this.controller.controls.setTheme(v);
   }
   get progress(): ProgressObservation | null {
     return this._progress;
@@ -458,7 +458,7 @@ export class GcodePreviewElement extends HTMLElement {
         pixelRatio,
         frameContent: pickEnum(FRAME_CONTENTS, this.getAttribute('frame-content')),
         interactionQuality: pickEnum(INTERACTION_QUALITIES, this.getAttribute('interaction-quality')),
-        colorMode: this._colorMode,
+        colorMode: this._colorMode ?? undefined,
         tube: this._tube,
         theme: this._theme,
         // A non-numeric attribute is bad markup: ignored (the default), never a throw out of connectedCallback.
@@ -722,7 +722,11 @@ export class GcodePreviewElement extends HTMLElement {
         break;
       case 'buildComplete':
         emit('build-complete', { segments: e.segments, quality: e.quality });
-        emit('disclosure', { text: this.controller?.getState().disclosure ?? '' });
+        {
+          // #611: `records` is the same disclosure as structured `{ code, params }` records.
+          const s = this.controller?.getState();
+          emit('disclosure', { text: s?.disclosure ?? '', records: s?.disclosures ?? [] });
+        }
         break;
       case 'qualityFallback':
         emit('quality-fallback', { from: e.from, to: e.to, reason: e.reason });

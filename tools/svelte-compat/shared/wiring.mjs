@@ -280,6 +280,48 @@ export function registerWiring({ describe, it, expect, beforeEach, svelte, expec
       expect(calls('setBuildVolume(')).toEqual(['setBuildVolume({"bed":{"shape":"rect"},"x":9})']);
       m2.unmount();
     });
+
+    it('a null colorMode / theme at mount is the unset default: no throw, colorMode construction option undefined, nothing applied', async () => {
+      const m = mountP({ colorMode: null, theme: null });
+      await settle();
+      expect(created[0].options.renderer.colorMode).toBeUndefined();
+      expect(calls('setColorMode')).toEqual([]);
+      expect(calls('setTheme')).toEqual([]);
+      m.unmount();
+    });
+
+    it('buildVolume cleared to null sends no setBuildVolume (the toolpath setter does not take null); a real value then applies', async () => {
+      const m = mountP({ buildVolume: { x: 1, y: 2, z: 3 } });
+      await settle();
+      log.length = 0;
+      await m.set({ buildVolume: null });
+      expect(calls('setBuildVolume(')).toEqual([]);
+      await m.set({ buildVolume: { x: 7, y: 8, z: 9 } });
+      expect(calls('setBuildVolume(')).toEqual(['setBuildVolume({"x":7,"y":8,"z":9})']);
+      m.unmount();
+    });
+
+    it('colorMode cleared to null sends no setColorMode (the setter does not take null); a real value then applies', async () => {
+      const m = mountP({ colorMode: { mode: 'single', color: [1, 0, 0] } });
+      await settle();
+      log.length = 0;
+      await m.set({ colorMode: null });
+      expect(calls('setColorMode')).toEqual([]);
+      await m.set({ colorMode: { mode: 'single', color: [0, 1, 0] } });
+      expect(calls('setColorMode')).toEqual(['setColorMode({"mode":"single","color":[0,1,0]})']);
+      m.unmount();
+    });
+
+    it('theme cleared to null sends no setTheme (the setter does not take null); a real value then applies', async () => {
+      const m = mountP({ theme: { background: '#101010' } });
+      await settle();
+      log.length = 0;
+      await m.set({ theme: null });
+      expect(calls('setTheme')).toEqual([]);
+      await m.set({ theme: { background: '#fff' } });
+      expect(calls('setTheme')).toEqual(['setTheme({"background":"#fff"})']);
+      m.unmount();
+    });
   });
 
   describe(`${label}: GcodePreview wiring (events -> dispatched events)`, () => {

@@ -143,11 +143,12 @@ Two of the events tell your users what the view is not showing. They answer diff
 | Tells you | what the current build leaves out | that the renderer can't honour a setting you asked for |
 | When | after every `build-complete` | once per request (no dedupe), including some props set at mount |
 | Payload | the text, `''` when nothing is left out | `{ feature, message }`; `feature` is `camera`, `quality`, `layers` or `retractions` |
-| Also in state | yes, `state.disclosure` | no, event only |
-| Vue | `@disclosure` | `@renderer-unsupported` |
-| React | `onDisclosure` | `onRendererUnsupported` |
-| Svelte | `on:disclosure` | `on:rendererunsupported` |
-| Web Component | `disclosure` (`detail.text`) | `renderer-unsupported` (`detail`) |
+| Also as records | yes, `{ code, params }[]` (see below) | no |
+| Also in state | yes, `state.disclosure` and `state.disclosures` | no, event only |
+| Vue | `@disclosure` (text, records) | `@renderer-unsupported` |
+| React | `onDisclosure(text, records)` | `onRendererUnsupported` |
+| Svelte | `on:disclosure` (text), `on:disclosures` (records) | `on:rendererunsupported` |
+| Web Component | `disclosure` (`detail.text`, `detail.records`) | `renderer-unsupported` (`detail`) |
 
 In practice `renderer-unsupported` comes from the flat 2D renderer (`renderer="2d"`). It fires when you set a
 3D-only option: `quality`, `cameraMode`, `cameraFov`, `pixelRatio`, `view`, `cameraState`, or `showRetractions`.
@@ -178,6 +179,21 @@ every segment it builds: extrusion, travel and wipe. A segment with only a non-f
 skipped in 3D. Both count every layer, not only the one on screen, and both count travel whether or not travel
 is shown, because a skipped segment is never drawn. In 2D, `build-complete` fires once each time a toolpath
 loads, with `quality: 'lines'`.
+
+To write the sentence yourself (in another language, say), read the same disclosure as records. Each is
+`{ code, params }`, in the same order as the text, and the list is empty when the text is:
+
+| `code` | `params` | Text it matches |
+| --- | --- | --- |
+| `decimated` | `every`, `segments` | `Showing every 3rd drawn segment (layer boundaries kept); travel hidden. 9 segments drawn.` |
+| `non-finite-skipped` | `count` | `3 segments with a non-finite coordinate were not drawn.` |
+
+More codes may be added in a minor release, so skip the ones you don't know. Svelte delivers the records on
+a separate `disclosures` event, dispatched just before `disclosure`. This is deliberate: the `disclosure`
+event's `detail` was already the text, and changing it would break existing listeners. The other adapters add
+the records to the event they already have. `controls.getRenderStats()` has its own records, in
+`disclosureRecords`, next to its `disclosures` strings: `pool-serial-tubes` and `tubes-lines`, each with a
+`reason`.
 
 Beyond the declarative props, the same **imperative surface** is reachable through the handle's
 `controls` in every adapter — including render diagnostics (`getRenderStats`), segment picking /
@@ -214,6 +230,54 @@ The `/model` viewer adds codes for files it refuses: `E_MODEL_TOO_LARGE`, `E_MOD
 [model renderer README](https://github.com/ChestnutLabs/gcode-preview/blob/dev/packages/gcode-model-renderer/README.md)
 lists the limit codes and what triggers each.
 
+#### Sorting errors with `classifyError`
+
+To choose what to tell your user, pass any error, `state.error`, a parse `stopReason`, or a bare code to
+`classifyError` (from `@chestnutlabs/gcode-preview-core` or `@chestnutlabs/toolpath-core`):
+
+```ts
+import { classifyError } from '@chestnutlabs/gcode-preview-core';
+
+// Only when there is an error: classifyError(null) is E_UNKNOWN / fault, not "all is well".
+if (state.error === null) return;
+const { code, category, inputRefusal } = classifyError(state.error);
+switch (category) {
+  case 'encrypted':
+    return 'This file is password-protected.';
+  case 'too-large':
+    return 'This file is larger than the viewer allows.';
+  // …
+  default:
+    return 'Something went wrong showing this file.'; // categories can grow: keep a default
+}
+```
+
+| `category` | Meaning | `inputRefusal` |
+| --- | --- | --- |
+| `empty` | The file holds nothing to show | `true` |
+| `damaged` | The file is corrupt, cut short, or not the format it claims | `true` |
+| `unsupported` | A valid file using something the viewer doesn't read | `true` |
+| `encrypted` | The archive is encrypted or password-protected (`E_CONTAINER_ENCRYPTED`) | `true` |
+| `too-large` | The file is over a size or count limit | `true`, except `E_LIMIT_SEGMENTS` |
+| `memory-budget` | The working-memory budget ran out (`E_LIMIT_BUFFER_BYTES`) | `false` |
+| `cancelled` | You cancelled (`E_CANCELLED`) | `false` |
+| `fault` | Anything else: bad options, a worker crash, a renderer failure, a code it doesn't know | `false` |
+
+It goes by the `code` alone, never by the error's class. A code it doesn't know is a `fault`, and both the codes
+(`ERROR_CODES`, `ERROR_CODE_CATEGORY`) and the categories may grow in a minor release, so keep a default branch.
+
+- **A limit is not always a refusal.** When a parse hits `maxBufferBytes` or `maxSegments` it stops, keeps what it
+  parsed so far, and reports `complete: false` with the code in `stopReason`. You still have a toolpath to show, so
+  `inputRefusal` is `false` for those two codes. `E_LIMIT_INPUT_BYTES` keeps nothing, so it is a refusal.
+- **`E_CONTAINER_NO_PAYLOAD` is `unsupported`.** A `.3mf` saved as a model project (nothing sliced yet) and an
+  archive with no G-code in it report the same code for now.
+- **`E_WORKER_CRASHED`** means the parse worker stopped with an error. Its message gives what the browser
+  reported, or `worker crashed: the browser gave no detail` when it reported nothing (out of memory often looks
+  like this). The browser's event is on `cause`. The toolkit doesn't guess at a cause.
+
+Parse warnings are a separate channel: `{ code, message, severity }` records on the parse result and the
+`parse-complete` event. They don't stop a parse and aren't errors.
+
 ### A 2D-only app
 
 `renderer: { mode: '2d' }` (`renderer="2d"` on the components) loads no three.js: the startup bundle for a 2D-only
@@ -233,6 +297,8 @@ The **Studio look** (`studioTheme('dark' | 'light')`, a gradient backdrop, a sol
 outline, and a contact shadow) and a **camera lens** (`cameraFov`, 10-120 degrees, default 50; the preset uses
 `STUDIO_CAMERA_FOV` = 32) are optional. With no `theme` and no `cameraFov` every viewer renders as before. Import
 the preset from `@chestnutlabs/gcode-renderer-three` (also re-exported by `-core` and `-model-renderer`).
+The look is versioned and needs no adapter support: `studioTheme(mode, { version: 1 })` keeps the v0.22.0 look,
+and every adapter, both viewers and the Web Component take the result through the same `theme` input.
 The [Studio look and build plate](guide-looks-lens-plate.md) guide has the full tour.
 
 | | Toolpath (`GcodePreview`) | Model viewer (`/model`) |

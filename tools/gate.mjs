@@ -2,8 +2,13 @@
 // Local pre-push gate: one command that runs the same checks as CI's `build` job and stops at the
 // first failure. The order is fail-fast, not CI's: lint and typeCheck run before the test suites.
 //
-//   npm run gate               # build + package dists + lint + typeCheck + root and package tests
-//                              # + docs links + typedoc
+// The tests run in CI's dist state (#618): CI has no package dist at test time except the ones `npm ci`
+// builds through a `prepare` script, so the gate first deletes every package dist (tools/clean-dists.mjs),
+// rebuilds that prepare set, builds, lints, typechecks and runs the tests, and only then builds every
+// package dist. A gate that fails before the end leaves only the prepare set's dists behind.
+//
+//   npm run gate               # clean dists + build + lint + typeCheck + root and package tests
+//                              # + package dists + docs links + typedoc
 //   npm run gate -- --ci       # also the rest of CI's `build` job: license gates, no-runtime-deps,
 //                              # the tarball consumer fixture, pack:check and bundle:check
 //   npm run gate -- --install  # run `npm ci` first (after a lockfile or branch change)
@@ -47,8 +52,19 @@ export function buildOrder(manifests) {
   return order;
 }
 
-/** The ordered steps the gate runs. Each step is `{ name, cmd }`, where `cmd` is a shell command line. */
-export function planSteps({ order, ci = false, install = false, maxWorkers = 8 }) {
+/**
+ * The packages whose manifest has a `prepare` script: `npm ci` builds their dist, so CI's tests see it.
+ * Returned in `order` (dependency order).
+ */
+export function prepareSet(manifests, order = Object.keys(manifests)) {
+  return order.filter((name) => typeof manifests[name]?.scripts?.prepare === 'string');
+}
+
+/**
+ * The ordered steps the gate runs. Each step is `{ name, cmd }`, where `cmd` is a shell command line.
+ * `prepare` is the prepare set (see prepareSet); its dists are rebuilt right after the clean.
+ */
+export function planSteps({ order, prepare = [], ci = false, install = false, maxWorkers = 8 }) {
   const w = `--maxWorkers=${maxWorkers}`;
   const steps = [];
   if (install) steps.push({ name: 'install', cmd: 'npm ci' });
@@ -56,14 +72,18 @@ export function planSteps({ order, ci = false, install = false, maxWorkers = 8 }
     steps.push({ name: 'pack:license-check', cmd: 'npm run pack:license-check' });
     steps.push({ name: 'check:no-runtime-deps', cmd: 'npm run check:no-runtime-deps' });
   }
+  // CI's dist state from here to the tests: no package dist except the prepare set's.
+  steps.push({ name: 'clean package dists', cmd: 'node tools/clean-dists.mjs' });
+  for (const pkg of prepare) steps.push({ name: `prepare ${pkg}`, cmd: `npm run build -w ${pkg}` });
   steps.push({ name: 'build (root bundle)', cmd: 'npm run build' });
-  for (const pkg of order) steps.push({ name: `build ${pkg}`, cmd: `npm run build -w ${pkg}` });
   steps.push({ name: 'lint', cmd: 'npm run lint' });
   steps.push({ name: 'typeCheck', cmd: 'npm run typeCheck' });
   steps.push({ name: 'test (root)', cmd: `npx vitest run ${w}` });
   // `npm test --workspaces -- <flag>` forwards the flag to each package's vitest. Through
   // `npm run test:packages` it would need two `--`; with one, npm swallows it and vitest runs uncapped.
   steps.push({ name: 'test:packages', cmd: `npm test --workspaces --if-present -- ${w}` });
+  // Every dist, after the tests: docs:build, the consumer fixture and pack:check need them.
+  for (const pkg of order) steps.push({ name: `build ${pkg}`, cmd: `npm run build -w ${pkg}` });
   if (ci) {
     steps.push({ name: 'license:check', cmd: 'npm run license:check' });
   }
@@ -77,7 +97,7 @@ export function planSteps({ order, ci = false, install = false, maxWorkers = 8 }
   return steps;
 }
 
-function readManifests(root) {
+export function readManifests(root) {
   const dir = path.join(root, 'packages');
   const out = {};
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -125,8 +145,11 @@ export function main(
     err(`gate: GATE_MAX_WORKERS must be a positive integer, got '${raw}'`);
     return 2;
   }
+  const manifests = readManifests(root);
+  const order = buildOrder(manifests);
   const steps = planSteps({
-    order: buildOrder(readManifests(root)),
+    order,
+    prepare: prepareSet(manifests, order),
     ci: argv.includes('--ci'),
     install: argv.includes('--install'),
     maxWorkers

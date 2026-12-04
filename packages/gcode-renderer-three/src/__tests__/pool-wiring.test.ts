@@ -4,9 +4,10 @@
  * the same scene as the synchronous path. Uses an injected synchronous geometry worker (the real kernel
  * on a microtask), so no real threads are needed.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MoveKind, ToolpathIRBuilder, type ToolpathIR } from '@chestnutlabs/toolpath-core';
 import { ToolpathRenderer, type GLRendererLike, type GeometryWorkerLike } from '../index.js';
+import { createInlineGeometryWorker } from '../inline-worker.js';
 import { handleGeometryRequest, type GeometryBuildRequest } from '../geometry-worker-core.js';
 
 const settle = async (): Promise<void> => {
@@ -97,6 +98,8 @@ function tubeVertexTotal(r: ToolpathRenderer): number {
   return v;
 }
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe('DD-028 renderer pool wiring', () => {
   it('a forced pool build produces the same scene as the synchronous build (byte-equivalent geometry)', async () => {
     // geometryConcurrency:2 forces the pool (bypassing the size threshold) over a multi-chunk tube build.
@@ -153,6 +156,10 @@ describe('DD-028 renderer pool wiring', () => {
     expect(stats?.buildParallelism).toBe('main'); // degraded off the pool
     expect(stats?.geometryMode).toBe('tubes'); // TUBES preserved, NOT lines
     expect(stats?.disclosures.some((d) => /pool→serial-tubes/.test(d))).toBe(true);
+    // #611: the same disclosure as a record, in step with the strings.
+    expect(stats?.disclosureRecords.map((r) => r.code)).toEqual(['pool-serial-tubes']);
+    expect(typeof stats?.disclosureRecords[0].params.reason).toBe('string');
+    expect(stats?.disclosures).toEqual([`pool→serial-tubes: ${stats?.disclosureRecords[0].params.reason}`]);
     // Same scene as the serial build: identical mesh count + total tube vertices.
     expect(failed.chunkMeshes.length).toBe(serial.chunkMeshes.length);
     expect(failed.chunkMeshes.length).toBeGreaterThan(1);
@@ -175,9 +182,83 @@ describe('DD-028 renderer pool wiring', () => {
     expect(stats?.buildParallelism).toBe('main');
     expect(stats?.geometryMode).toBe('tubes');
     expect(stats?.disclosures.some((d) => /pool→serial-tubes/.test(d))).toBe(true);
+    // #611: the same disclosure as a record, in step with the strings.
+    expect(stats?.disclosureRecords.map((r) => r.code)).toEqual(['pool-serial-tubes']);
+    expect(typeof stats?.disclosureRecords[0].params.reason).toBe('string');
+    expect(stats?.disclosures).toEqual([`pool→serial-tubes: ${stats?.disclosureRecords[0].params.reason}`]);
     expect(tubeVertexTotal(failed)).toBe(tubeVertexTotal(serial));
 
     failed.dispose();
+    serial.dispose();
+  });
+
+  it('createInlineGeometryWorker under a CSP that blocks blob: workers degrades to serial tubes, same scene (#612c)', async () => {
+    // The browser refuses `new Worker(blobUrl)`: the inline factory throws WorkerUnavailableError out of the pool.
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new Error('Refused to create a worker from blob: (CSP worker-src)');
+        }
+      }
+    );
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:csp-1', revokeObjectURL: () => undefined });
+    const failed = makeRenderer({ concurrency: 2, workerFactory: createInlineGeometryWorker });
+    failed.setIR(makeTubeIR(6, 800));
+    await settle();
+    vi.unstubAllGlobals();
+
+    const serial = makeRenderer({ concurrency: 'off' });
+    serial.setIR(makeTubeIR(6, 800));
+    await settle();
+
+    const stats = failed.getRenderStats();
+    expect(stats?.buildParallelism).toBe('main');
+    expect(stats?.geometryMode).toBe('tubes');
+    expect(stats?.disclosures.some((d) => /pool→serial-tubes: .*could not start a blob: worker/.test(d))).toBe(true);
+    expect(failed.chunkMeshes.length).toBe(serial.chunkMeshes.length);
+    expect(tubeVertexTotal(failed)).toBe(tubeVertexTotal(serial));
+    failed.dispose();
+    serial.dispose();
+  });
+
+  it('createInlineGeometryWorker whose worker fails ASYNCHRONOUSLY (CSP enforced at script fetch) degrades to serial tubes and revokes every blob URL (#612c)', async () => {
+    // The constructor returns; the browser then refuses the worker script and fires an error event instead of throwing.
+    const revoked: string[] = [];
+    let n = 0;
+    vi.stubGlobal(
+      'Worker',
+      class {
+        onerror: ((e: unknown) => void) | null = null;
+        postMessage(): void {
+          queueMicrotask(() => this.onerror?.(new Event('error')));
+        }
+        terminate(): void {}
+      }
+    );
+    vi.stubGlobal('URL', {
+      createObjectURL: () => `blob:async-${++n}`,
+      revokeObjectURL: (u: string) => revoked.push(u)
+    });
+    const failed = makeRenderer({ concurrency: 2, workerFactory: createInlineGeometryWorker });
+    failed.setIR(makeTubeIR(6, 800));
+    await settle();
+    const serial = makeRenderer({ concurrency: 'off' });
+    serial.setIR(makeTubeIR(6, 800));
+    await settle();
+
+    const stats = failed.getRenderStats();
+    expect(stats?.buildParallelism).toBe('main');
+    expect(stats?.geometryMode).toBe('tubes');
+    expect(stats?.disclosures).toEqual(['pool→serial-tubes: the browser gave no detail']);
+    expect(stats?.disclosureRecords).toEqual([
+      { code: 'pool-serial-tubes', params: { reason: 'the browser gave no detail' } }
+    ]);
+    expect(failed.chunkMeshes.length).toBe(serial.chunkMeshes.length);
+    expect(tubeVertexTotal(failed)).toBe(tubeVertexTotal(serial));
+    failed.dispose();
+    vi.unstubAllGlobals();
+    expect([...revoked].sort()).toEqual(['blob:async-1', 'blob:async-2']);
     serial.dispose();
   });
 

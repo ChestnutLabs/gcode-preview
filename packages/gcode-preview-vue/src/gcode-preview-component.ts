@@ -24,7 +24,7 @@ import type {
   Theme,
   TubeOptions
 } from '@chestnutlabs/gcode-renderer-three';
-import type { Confidence, DialectMetadata, Warning } from '@chestnutlabs/toolpath-core';
+import type { Confidence, DialectMetadata, DisclosureRecord, Warning } from '@chestnutlabs/toolpath-core';
 import type { FeatureRoleValue, MachineGeometry, ProgressObservation } from '@chestnutlabs/toolpath-core';
 import type { WireParseOptions, WorkerLike } from '@chestnutlabs/gcode-parser';
 import {
@@ -144,7 +144,8 @@ export const GcodePreview = defineComponent({
     'machine-geometry-mismatch': (_message: string) => true,
     'machine-geometry-discovered': (_machine: MachineGeometry) => true,
     'progress-presentation-changed': (_e: { mode: string; reason?: string }) => true,
-    disclosure: (_text: string) => true,
+    /** The English disclosure text, then the same disclosure as structured `{ code, params }` records (#611). */
+    disclosure: (_text: string, _records: readonly DisclosureRecord[]) => true,
     /** #520: the renderer cannot honour a requested setting (e.g. a lens on the 2D renderer); once per request. */
     'renderer-unsupported': (_e: { feature: string; message: string }) => true,
     error: (_e: PreviewError) => true
@@ -164,7 +165,7 @@ export const GcodePreview = defineComponent({
         frameContent: props.frameContent,
         interactionQuality: props.interactionQuality,
         theme: props.theme,
-        colorMode: props.colorMode,
+        colorMode: props.colorMode ?? undefined,
         tube: props.tube,
         adjacentLayers: props.adjacentLayers,
         ...props.rendererOptions
@@ -212,7 +213,7 @@ export const GcodePreview = defineComponent({
           break;
         case 'buildComplete':
           emit('build-complete', { segments: e.segments, quality: e.quality });
-          emit('disclosure', preview.state.disclosure);
+          emit('disclosure', preview.state.disclosure, preview.state.disclosures);
           break;
         case 'qualityFallback':
           emit('quality-fallback', { from: e.from, to: e.to, reason: e.reason });
@@ -343,7 +344,7 @@ export const GcodePreview = defineComponent({
     watch(
       () => props.colorMode,
       (mode) => {
-        if (mode !== undefined) preview.controls.setColorMode(mode);
+        if (mode != null) preview.controls.setColorMode(mode);
       }
     );
     watch(
@@ -405,14 +406,14 @@ export const GcodePreview = defineComponent({
     watch(
       () => props.theme,
       (theme) => {
-        if (theme !== undefined) preview.controls.setTheme(theme);
+        if (theme != null) preview.controls.setTheme(theme);
       },
       { deep: true }
     );
     watch(
       () => props.buildVolume,
       (volume) => {
-        if (volume !== undefined) preview.controls.setBuildVolume(volume);
+        if (volume != null) preview.controls.setBuildVolume(volume);
       }
     );
     // Feature-role visibility (DD-031 G3): diff prev→next so we only toggle roles this prop owns,

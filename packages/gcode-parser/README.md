@@ -22,6 +22,8 @@ session.dispose();
 > again, for example to switch plates with `{ plate: 1 }`, keep a copy and pass `bytes.slice()`
 > each time. Passing the already-transferred bytes rejects with `E_POST_FAILED`, with the browser's
 > `DataCloneError` on `error.cause`; the session stays usable.
+> The in-thread path below transfers nothing: the caller's `Uint8Array` stays readable after
+> `parseInThread()` and can be parsed again as is.
 
 > **Coordinates are always millimetres.** A file that declares inches (`G20`) is converted while it is parsed, so
 > every renderer, the bounds and the stats see millimetres. `ir.header.units` still reads `'in'`, because it records
@@ -32,6 +34,12 @@ If the worker can't be created (for example, a strict Content Security Policy bl
 holds the original error (a `SecurityError`, say). The session stays usable: the next `parse()` tries to
 create the worker again.
 
+If the worker dies mid-parse, `parse()` rejects with `E_WORKER_CRASHED`. The message gives what the browser
+reported, or `worker crashed: the browser gave no detail`, and `error.cause` holds the browser's event.
+`BudgetExceededError` carries `code: 'E_LIMIT_BUFFER_BYTES'`, the same code a parse reports in
+`stopReason` when it stops on `maxBufferBytes`. `classifyError()` from `@chestnutlabs/toolpath-core` sorts
+every code into a category.
+
 ## Workers
 
 - **Batteries default (zero setup):** the session creates its own worker via the bundler-native
@@ -39,6 +47,22 @@ create the worker again.
   plus `.gcode.3mf` container support. Vite resolves it out of the box (CI-tested).
 - **Slim / custom:** pass a worker factory for the slim build (no dialects/containers), your own
   adapter set via `createWorkerHandler(...)`, other bundlers, or strict-CSP environments.
+- **In-thread (no worker):** `@chestnutlabs/gcode-parser/in-thread` runs the same batteries set on the
+  calling thread, for hosts with no usable module Worker (a thumbnail sidecar, tests, Node). Same
+  results, limits, warnings and error codes as the worker.
+
+  ```ts
+  import { parseInThread, createInThreadWorker } from '@chestnutlabs/gcode-parser/in-thread';
+
+  const { ir, metadata } = await parseInThread(bytes, { plate: 1, signal: controller.signal });
+  // or anywhere a worker factory is accepted:
+  new GcodeParseSession({ worker: createInThreadWorker });
+  ```
+
+  The parse yields between chunks but still shares the thread, so interactive pages should keep the
+  default worker. `terminate()` on the in-thread worker cancels at the next check; it cannot kill
+  running work. `createBatteriesHandlerOptions()` from the same entry is the built-in adapter set
+  for a custom worker: `createWorkerHandler(post, createBatteriesHandlerOptions())`.
 
 Wire options accept dialect selection, container/plate selection (`plate` for multi-plate
 `.gcode.3mf`), and resource limits. Most applications should consume this through

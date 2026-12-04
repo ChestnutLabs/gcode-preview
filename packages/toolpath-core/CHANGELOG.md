@@ -1,5 +1,31 @@
 # @chestnutlabs/toolpath-core
 
+## 0.25.0
+
+### Minor Changes
+
+- [#617](https://github.com/ChestnutLabs/gcode-preview/pull/617) [`550aa30`](https://github.com/ChestnutLabs/gcode-preview/commit/550aa307677d29ed348241af764e3d5511661590) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Errors now carry stable codes everywhere, a new `classifyError()` sorts them, and disclosures come as records too ([#611](https://github.com/ChestnutLabs/gcode-preview/issues/611)).
+  - **`classifyError(error)`** (from `@chestnutlabs/gcode-preview-core` or `@chestnutlabs/toolpath-core`) takes a thrown error, `state.error`, a parse `stopReason` or a bare code, and returns `{ code, category, inputRefusal }`. The categories are `empty`, `damaged`, `unsupported`, `encrypted`, `too-large`, `memory-budget`, `cancelled` and `fault`. It goes by the `code` only, and an unknown code is a `fault`. `ERROR_CODES` and `ERROR_CODE_CATEGORY` list every code. Codes and categories may grow in a minor release, so keep a default branch.
+  - **A limit that keeps a partial toolpath is not a refusal.** `E_LIMIT_BUFFER_BYTES` and `E_LIMIT_SEGMENTS` classify with `inputRefusal: false`.
+  - **Disclosure records.** `state.disclosures` holds the disclosure as `{ code, params }` records (`decimated`, `non-finite-skipped`), next to the unchanged `state.disclosure` text. Every adapter delivers them: React `onDisclosure(text, records)`, Vue `@disclosure` (text, records), the Web Component's `disclosure` event `detail.records`, and Svelte's new `disclosures` event. `getRenderStats()` adds `disclosureRecords` (`pool-serial-tubes`, `tubes-lines`) next to `disclosures`.
+
+  Behaviour changes:
+  - `BudgetExceededError` now has `code: 'E_LIMIT_BUFFER_BYTES'`.
+  - An `E_WORKER_CRASHED` message now reads what the browser reported, or `worker crashed: the browser gave no detail`, instead of `worker crashed: [object Event]`. The browser's event is on `error.cause`.
+
+- [#625](https://github.com/ChestnutLabs/gcode-preview/pull/625) [`4d37541`](https://github.com/ChestnutLabs/gcode-preview/commit/4d37541f51faea81685ca7332192a4c0aa023232) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - New `@chestnutlabs/gcode-renderer-three/inline-worker` entry: `createInlineGeometryWorker()` is a geometry-pool worker factory that works in any bundler, including esbuild and plain Rollup, which do not emit the `new URL('./geometry-worker.js', import.meta.url)` worker the default factory relies on. Pass it as `createGeometryWorker` to `renderStill` or `ToolpathRenderer`. The interactive viewer (the controller and the Vue, React, Svelte and Web Component adapters) keeps the default geometry worker in this release; where that worker cannot load (esbuild or Rollup with no worker URL), it builds the tubes serially and the `pool→serial-tubes` disclosure says so. It needs `worker-src blob:` under a Content-Security-Policy; if the worker can't start, the renderer builds the tubes serially, as before. The worker file is also exported as `@chestnutlabs/gcode-renderer-three/geometry-worker` for consumers who bundle it themselves. `toolpath-core` registers the new error code `E_WORKER_UNAVAILABLE` (a `fault` in `classifyError`), thrown when the inline worker cannot start.
+
+- [#629](https://github.com/ChestnutLabs/gcode-preview/pull/629) [`aabeb4b`](https://github.com/ChestnutLabs/gcode-preview/commit/aabeb4b5f0470023111e461d2047e0ae3960d202) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - `renderStill` can return the still as image bytes: pass `encode: { type: 'image/png' }` (the default type) or `encode: { type: 'image/webp', quality: 0.8 }` and read `result.image.bytes` and `result.image.type`.
+  - Without `encode`, the result has no `image` and works exactly as before.
+  - A browser that cannot produce the requested type rejects with `RenderStillError` code `E_ENCODE_UNSUPPORTED`; it never hands back a different format. A null blob or an encoder that throws rejects with `E_ENCODE_FAILED`.
+  - A `type` other than `image/png` or `image/webp`, a `quality` outside [0, 1] or NaN, and a `quality` given with png reject with `RangeError` before any parse or GL work. `quality: null` counts as not given.
+
+### Patch Changes
+
+- [#632](https://github.com/ChestnutLabs/gcode-preview/pull/632) [`a78b8a4`](https://github.com/ChestnutLabs/gcode-preview/commit/a78b8a481f686539664887efabebb3c50f0df7b0) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - The geometry worker pool now reports a readable reason when a worker fails, and no longer leaks workers when one fails to start.
+  - A worker error Event used to show up as `pool→serial-tubes: [object Event]`. It now reads what the browser reported when the worker script throws (for example `Uncaught RangeError: … (blob:…:1)`), or `the browser gave no detail` when the event carries nothing, which is what Chromium reports for a CSP block or a missing worker file. The original event is kept as `error.cause`. The same wording helper now serves the parser's `E_WORKER_CRASHED` message (internal, not part of the supported API).
+  - If worker number k failed to start (for example a factory that throws on its k-th call, or a host that refuses more workers), the k-1 workers already created stayed running. They are now terminated, which also revokes their blob URLs, and the original error is rethrown.
+
 ## 0.24.0
 
 ### Patch Changes

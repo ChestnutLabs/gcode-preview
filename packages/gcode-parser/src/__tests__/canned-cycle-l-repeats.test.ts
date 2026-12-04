@@ -125,7 +125,9 @@ describe('canned cycle L repeats', () => {
     expect(Date.now() - t0).toBeLessThan(2000);
     const w = r.ir.header.warnings.filter((x) => x.code === 'canned-cycle-repeat-limit');
     expect(w).toHaveLength(1);
-    expect(w[0].message).toBe('L1000000000 exceeds the program iteration limit 50; the cycle repeats 50 times.');
+    expect(w[0].message).toBe(
+      'L1000000000 exceeds the program iteration budget (limit 50, 50 left); the cycle repeats 50 times.'
+    );
     expect(r.ir.segments.count).toBeLessThanOrEqual(1 + 50 * 4);
   });
 

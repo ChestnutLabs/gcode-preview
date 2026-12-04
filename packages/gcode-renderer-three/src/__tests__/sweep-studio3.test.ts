@@ -148,8 +148,18 @@ describe('resolveTheme value checks (sweep 3)', () => {
       })
     ).not.toThrow();
     for (const mode of ['dark', 'light'] as const) {
-      const r = resolveTheme(studioTheme(mode));
-      expect(r.bedSurface).toEqual({ mode: 'solid', color: '#7c8086', thickness: 4, edgeColor: '#585c61' });
+      expect(resolveTheme(studioTheme(mode)).bedSurface).toEqual({
+        mode: 'solid',
+        color: '#6f7378',
+        thickness: 2,
+        edgeColor: '#55595e'
+      });
+      expect(resolveTheme(studioTheme(mode, { version: 1 })).bedSurface).toEqual({
+        mode: 'solid',
+        color: '#7c8086',
+        thickness: 4,
+        edgeColor: '#585c61'
+      });
     }
   });
 });

@@ -17,6 +17,7 @@ G-code Preview stack (design: DD-004, live-progress overlay: DD-006).
   clipped by the same layer/scrub window; capability-honest (shown only when the IR carries events)
 
 ![Retraction (orange) and unretraction (cyan) markers on object boundaries](https://raw.githubusercontent.com/ChestnutLabs/gcode-preview/dev/docs/media/retraction-markers.png)
+
 - Time-budgeted build ticks (rAF with a timeout backstop — works when rAF is suspended or absent),
   WebGL context-loss rebuild, injectable GL backend and frame scheduler (testable & headless-shaped)
 
@@ -24,7 +25,7 @@ G-code Preview stack (design: DD-004, live-progress overlay: DD-006).
 import { ToolpathRenderer } from '@chestnutlabs/gcode-renderer-three';
 
 const renderer = new ToolpathRenderer({ canvas });
-renderer.setIR(ir);           // builds progressively; 'buildComplete' event when done
+renderer.setIR(ir); // builds progressively; 'buildComplete' event when done
 renderer.setLayerRange(0, 42);
 renderer.setProgress(mapped); // DD-006 MappedProgress overlay
 ```
@@ -33,6 +34,9 @@ renderer.setProgress(mapped); // DD-006 MappedProgress overlay
 
 `studioTheme('dark' | 'light')` returns a `Theme` (gradient backdrop, solid build plate with grid and outline,
 contact shadow) and `STUDIO_CAMERA_FOV` is `32`. Both are optional: with no theme the renderer is unchanged.
+The look is versioned: `studioTheme(mode)` is the newest (`STUDIO_LOOK_VERSION`, `2` since v0.25.0), and
+`studioTheme(mode, { version: 1 })` keeps the v0.22.0 look exactly. `undefined` or `null` means the newest; any other
+value that is not `1` or `2` throws `RangeError`.
 
 ```ts
 import { ToolpathRenderer, studioTheme, STUDIO_CAMERA_FOV } from '@chestnutlabs/gcode-renderer-three';
@@ -50,15 +54,15 @@ A theme value the renderer can't draw throws a `RangeError` that names the field
 from `setTheme()`. Before, it drew something else without telling you. The defaults and both `studioTheme()`
 presets pass.
 
-| Field | Accepted |
-| --- | --- |
-| `hemisphereIntensity`, `directionalIntensity` | a finite number `>= 0` |
-| `materialPreset` | `'matte'` or `'glossy'` |
-| `bedSurface.mode` | `'none'` or `'solid'` (required when you pass `bedSurface`) |
-| `bedSurface.opacity` | a number in `[0, 1]` |
-| `bedSurface.thickness` | a finite number `>= 0` |
-| grid, major-grid, outline and contact-shadow opacities | a number in `[0, 1]` |
-| `gridMajor.every` | a finite number above 0 |
+| Field                                                  | Accepted                                                    |
+| ------------------------------------------------------ | ----------------------------------------------------------- |
+| `hemisphereIntensity`, `directionalIntensity`          | a finite number `>= 0`                                      |
+| `materialPreset`                                       | `'matte'` or `'glossy'`                                     |
+| `bedSurface.mode`                                      | `'none'` or `'solid'` (required when you pass `bedSurface`) |
+| `bedSurface.opacity`                                   | a number in `[0, 1]`                                        |
+| `bedSurface.thickness`                                 | a finite number `>= 0`                                      |
+| grid, major-grid, outline and contact-shadow opacities | a number in `[0, 1]`                                        |
+| `gridMajor.every`                                      | a finite number above 0                                     |
 
 A misspelled `materialPreset` or `bedSurface.mode` used to fall back to matte, or to no plate. It now throws,
 and the message lists the accepted values. If your theme comes from user settings or untyped JSON, check these
@@ -127,10 +131,38 @@ from measurement.
 Most applications should consume this through [`@chestnutlabs/gcode-preview-core`](../gcode-preview-core/README.md)
 or a framework adapter, which own the parse→render lifecycle.
 
+## Parallel tube building without bundler worker support
+
+The geometry pool builds large tube meshes on a few background workers. By default the worker is a file next to
+the package, found with `new URL('./geometry-worker.js', import.meta.url)`. Vite and webpack 5 ship that file for
+you. esbuild, plain Rollup and many server-side bundlers do not, so the worker 404s and the build runs on the main
+thread instead.
+
+If your bundler can't ship it, pass the inline factory. It carries its worker as a small string (about 3.3 KB), so
+it works in any bundler, or none:
+
+```ts
+import { createInlineGeometryWorker } from '@chestnutlabs/gcode-renderer-three/inline-worker';
+
+new ToolpathRenderer({ createGeometryWorker: createInlineGeometryWorker /* … */ });
+// renderStill({ createGeometryWorker: createInlineGeometryWorker, … })
+```
+
+> In this release the interactive viewer (`createGcodePreview` and the Vue, React, Svelte and Web Component
+> adapters) always uses the default worker factory and does not take `createGeometryWorker`. On esbuild or plain
+> Rollup it builds the tubes on the main thread, with the same output and a `pool→serial-tubes` disclosure.
+
+The worker is a `blob:` URL, so a page with a Content-Security-Policy needs `worker-src blob:` (or `blob:` in the
+`child-src` / `script-src` fallback). If the browser blocks it, `createInlineGeometryWorker` may throw `WorkerUnavailableError`
+(`E_WORKER_UNAVAILABLE`), or the worker may fail a moment later (browsers check the CSP when the worker script is
+fetched). Either way the renderer builds the tubes on the main thread and says so in its build disclosures
+(`pool→serial-tubes`). The output is the same either way. To ship the worker file yourself instead, the package also exports it as
+`@chestnutlabs/gcode-renderer-three/geometry-worker`.
+
 ## The three-free `/lite` entry
 
 `@chestnutlabs/gcode-renderer-three/lite` holds the pieces that never load three.js: `CaptureUnsupportedError`,
-`studioTheme`, `STUDIO_CAMERA_FOV`, the option checks below, and the theme, camera and capture types. You normally don't need it: the main
+`studioTheme`, `STUDIO_CAMERA_FOV`, `STUDIO_LOOK_VERSION`, the option checks below, and the theme, camera and capture types. You normally don't need it: the main
 entry exports the same things. It exists for packages that load the renderer on demand, like
 `@chestnutlabs/gcode-preview-core`, so a 2D-only app loads no three.js. If the main entry could not load (offline, or a stale deploy) or could not start (no WebGL), core reports
 `E_RENDERER_LOAD` on its `error` event, with `reason: 'load'` or `reason: 'start'`; for `'start'` (usually no WebGL), use `renderer: { mode: '2d' }`. Tests that wait a fixed number of ticks for the 3D renderer to bind can preload it
@@ -139,20 +171,20 @@ once: `await import('@chestnutlabs/gcode-renderer-three')`.
 The option checks are the renderer's own rules, so you can check a value before any renderer exists (a setting a
 user typed, for example). Each throws `RangeError` with the same message the renderer throws:
 
-| Check | Accepts |
-| --- | --- |
-| `checkTheme(theme)` | see [theme values that throw](#theme-values-that-throw) |
-| `checkBuildVolume(def)` | a volume the grid can draw: finite sizes, at most `MAX_GRID_LINES_PER_AXIS` (10 000) lines per axis |
-| `checkCameraMode(mode)` | `CAMERA_MODES`: `'perspective'`, `'orthographic'` |
-| `checkCameraView(view)` | `CAMERA_VIEWS`: `'top'`, `'bottom'`, `'front'`, `'back'`, `'left'`, `'right'`, `'iso'` |
-| `checkCameraState(state)` | finite `position` / `target`, `zoom` > 0, a valid `cameraMode` |
-| `checkCameraFov(fov)` | 10 to 120 degrees |
-| `checkPixelRatio(ratio)` | `'device'`, or a number in (0, 4] |
-| `checkQualityMode(mode)` | `QUALITY_POLICIES`: `'full'`, `'adaptive'`, `'fast'` |
-| `checkProgressivePreview(mode)` | `PROGRESSIVE_PREVIEW_MODES`: `'auto'`, `'lines'`, `'hold'`, `'off'` |
-| `checkFrameContent(mode)` | `FRAME_CONTENT_MODES`: `'object'`, `'all'` |
-| `checkInteractionQuality(mode)` | `INTERACTION_QUALITY_MODES`: `'off'`, `'auto'` |
-| `checkRendererMode(mode)` | `RENDERER_MODES`: `'2d'`, `'3d'` |
+| Check                           | Accepts                                                                                             |
+| ------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `checkTheme(theme)`             | see [theme values that throw](#theme-values-that-throw)                                             |
+| `checkBuildVolume(def)`         | a volume the grid can draw: finite sizes, at most `MAX_GRID_LINES_PER_AXIS` (10 000) lines per axis |
+| `checkCameraMode(mode)`         | `CAMERA_MODES`: `'perspective'`, `'orthographic'`                                                   |
+| `checkCameraView(view)`         | `CAMERA_VIEWS`: `'top'`, `'bottom'`, `'front'`, `'back'`, `'left'`, `'right'`, `'iso'`              |
+| `checkCameraState(state)`       | finite `position` / `target`, `zoom` > 0, a valid `cameraMode`                                      |
+| `checkCameraFov(fov)`           | 10 to 120 degrees                                                                                   |
+| `checkPixelRatio(ratio)`        | `'device'`, or a number in (0, 4]                                                                   |
+| `checkQualityMode(mode)`        | `QUALITY_POLICIES`: `'full'`, `'adaptive'`, `'fast'`                                                |
+| `checkProgressivePreview(mode)` | `PROGRESSIVE_PREVIEW_MODES`: `'auto'`, `'lines'`, `'hold'`, `'off'`                                 |
+| `checkFrameContent(mode)`       | `FRAME_CONTENT_MODES`: `'object'`, `'all'`                                                          |
+| `checkInteractionQuality(mode)` | `INTERACTION_QUALITY_MODES`: `'off'`, `'auto'`                                                      |
+| `checkRendererMode(mode)`       | `RENDERER_MODES`: `'2d'`, `'3d'`                                                                    |
 
 The upper-case lists are `readonly` arrays, so you can filter input without a `try`/`catch`:
 `CAMERA_MODES.includes(value)`.

@@ -36,7 +36,7 @@ export type {
 } from './scene.js';
 export { createBuildVolume, disposeBuildVolume } from './build-volume.js';
 export type { BuildVolumeDef, BuildVolumeStyle, BedShape } from './build-volume.js';
-// CaptureUnsupportedError, studioTheme and STUDIO_CAMERA_FOV come from the three-free `./lite` entry (below).
+// CaptureUnsupportedError, studioTheme, STUDIO_CAMERA_FOV and STUDIO_LOOK_VERSION come from the three-free `./lite` entry (below).
 export {
   framingFromCenterRadius,
   createDefaultGLRenderer,

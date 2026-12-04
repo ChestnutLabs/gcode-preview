@@ -11,6 +11,8 @@
  */
 
 export class BudgetExceededError extends Error {
+  /** Stable code (#611); the same code the parse reports as its `stopReason` when it stops on the budget. */
+  readonly code = 'E_LIMIT_BUFFER_BYTES';
   constructor(
     public readonly requestedBytes: number,
     public readonly accountedBytes: number,
