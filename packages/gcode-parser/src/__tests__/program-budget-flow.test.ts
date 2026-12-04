@@ -13,7 +13,7 @@ const mkHost = (over: Partial<FlowHost> = {}): FlowHost => ({
   pushScope: () => undefined,
   popScope: () => undefined,
   warn: () => undefined,
-  maxProgramIterations: 1000,
+  budget: createProgramBudget(1000),
   maxCallDepth: 50,
   ...over
 });
@@ -64,11 +64,10 @@ describe('interpretOWordProgram with a shared budget', () => {
     expect(out.degraded).toBe(true);
   });
 
-  it('the budget limit is the cap, not host.maxProgramIterations', () => {
+  it('the budget limit is the cap', () => {
     const ran: string[] = [];
     const host = mkHost({
       processLine: (t) => void ran.push(t),
-      maxProgramIterations: 1000,
       budget: createProgramBudget(4)
     });
     interpretOWordProgram(fl('o1 repeat [100]', 'G1 X1', 'o1 endrepeat'), host);
@@ -82,13 +81,12 @@ describe('interpretOWordProgram with a shared budget', () => {
     expect(budget.used).toBe(6); // 3 passes + 3 statements
     expect(drawFromBudget(budget, 1_000_000)).toBe(994);
   });
+});
 
-  it('without a budget the cap is host.maxProgramIterations, as before', () => {
-    const ran: string[] = [];
-    interpretOWordProgram(
-      fl('o1 repeat [100]', 'G1 X1', 'o1 endrepeat'),
-      mkHost({ processLine: (t) => void ran.push(t), maxProgramIterations: 4 })
-    );
-    expect(ran).toHaveLength(2);
+describe('ProgramBudget stays internal', () => {
+  it('is not exported from the package index', async () => {
+    const pkg = (await import('../index')) as Record<string, unknown>;
+    expect(pkg).not.toHaveProperty('createProgramBudget');
+    expect(pkg).not.toHaveProperty('drawFromBudget');
   });
 });

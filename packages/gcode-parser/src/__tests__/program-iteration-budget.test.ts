@@ -51,6 +51,27 @@ describe('canned-cycle L repeats share the program iteration budget', () => {
     expect(warning(r, 'canned-cycle-repeat-limit')?.count).toBe(5);
   });
 
+  it('two blocks of L=N at budget N drill N holes then 1, with one warning (count 1)', () => {
+    const r = parseGcodeToIR(SETUP + cycle(6) + cycle(6), lim(6));
+    expect(plungeXs(r)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    const w = warning(r, 'canned-cycle-repeat-limit');
+    expect(w?.message).toBe('L6 exceeds the program iteration budget (limit 6, none left); the cycle runs once.');
+    expect(w?.count).toBe(1);
+  });
+
+  it('a block with no L runs one hole and draws nothing from the budget', () => {
+    const r = parseGcodeToIR(SETUP + 'G81 X1 Y0 Z-0.5 R0.1\n'.repeat(3) + cycle(4), lim(4));
+    expect(plungeXs(r)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(warning(r, 'canned-cycle-repeat-limit')).toBeUndefined();
+  });
+
+  it('a bad L runs once, warns canned-cycle-bad-repeat and draws nothing', () => {
+    const r = parseGcodeToIR(SETUP + 'G81 X1 Y0 Z-0.5 R0.1 L0\n' + cycle(4), lim(4));
+    expect(plungeXs(r)).toEqual([1, 2, 3, 4, 5]);
+    expect(warning(r, 'canned-cycle-bad-repeat')?.count).toBe(1);
+    expect(warning(r, 'canned-cycle-repeat-limit')).toBeUndefined();
+  });
+
   it('at the limit across two blocks: L2 + L2 at limit 4 drill 4 holes with no warning', () => {
     const r = parseGcodeToIR(SETUP + cycle(2) + cycle(2), lim(4));
     expect(plungeXs(r)).toEqual([1, 2, 3, 4]);

@@ -195,13 +195,11 @@ export interface FlowHost {
   /** Pop the current call-frame scope (Phase 3). */
   popScope(): void;
   warn: WarnFn;
-  maxProgramIterations: number;
   /**
-   * The engine's shared program budget (#598). When given, loop work is charged to it (and its `limit` is the
-   * cap), so canned-cycle repeats in the same parse draw from the same total. Absent → a private budget of
-   * `maxProgramIterations`.
+   * The parse's program budget (#598): loop work is charged to it and its `limit` (`maxProgramIterations`) is
+   * the cap, so the engine's canned-cycle repeats in the same parse draw from the same total.
    */
-  budget?: ProgramBudget;
+  budget: ProgramBudget;
   /** Subroutine recursion depth cap (Phase 3); exceeding it discloses and skips the call. */
   maxCallDepth: number;
 }
@@ -563,7 +561,7 @@ export function interpretOWordProgram(lines: readonly FlowLine[], host: FlowHost
   if (!buildOk) return { degraded: true }; // nesting cap tripped — nothing executed (adversarial input)
 
   // --- execute the tree -----------------------------------------------------------------------
-  const budget = host.budget ?? createProgramBudget(host.maxProgramIterations);
+  const budget = host.budget;
   let halted = false; // set by the iteration cap or a geometry stop; unwinds cleanly
   let iterationWarned = false;
   let loopDepth = 0; // > 0 anywhere inside a loop (stays elevated across calls) — gates the charge
