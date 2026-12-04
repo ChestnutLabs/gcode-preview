@@ -565,8 +565,6 @@ interface BuildState {
   defaultExtruderIdx: number;
   min: [number, number, number];
   max: [number, number, number];
-  /** Unique triangles (each master counted once), NOT multiplied by instance count. */
-  totalTris: number;
   /** Total placements across all masters. */
   totalInstances: number;
   /** Declared plate structure (DD-025), or `null` when the source declares none. */
@@ -616,14 +614,7 @@ function recordPlacementPlate(
  * records the placement `matrix` as an instance and expands the scene bounds by the master's local AABB
  * transformed by that matrix. So memory + the triangle budget scale with unique geometry, not copy count.
  */
-function placeMaster(
-  obj: ParsedObject,
-  part: ModelPart,
-  matrix: number[] | null,
-  key: string,
-  st: BuildState,
-  lim: ResolvedLimits
-): void {
+function placeMaster(obj: ParsedObject, part: ModelPart, matrix: number[] | null, key: string, st: BuildState): void {
   const affine = matrix ?? IDENTITY_AFFINE;
   // A nested placement multiplies its component transforms; each factor was range-checked on parse, the product may not be.
   if (!affine.every(inFloat32Range)) {
@@ -643,10 +634,8 @@ function placeMaster(
 
   const triCount = obj.tris.length / 3;
   const vertexCount = obj.vertices.length / 3;
-  st.totalTris += triCount;
-  if (st.totalTris > lim.maxTriangles) {
-    throw new ModelParseError('E_MODEL_TOO_MANY_TRIANGLES', `3MF exceeds triangle limit ${lim.maxTriangles}`);
-  }
+  // No triangle cap here: parseModelPart already bounds EVERY triangle of every part (placed or not) at
+  // maxTriangles, and a master is built once however many times it is placed, so placed triangles <= that bound.
   const positions = new Float32Array(triCount * 9);
   let colors: Float32Array | null = null;
   let objHasColor = false;
@@ -1130,7 +1119,6 @@ export async function parse3mf(
     defaultExtruderIdx,
     min: [Infinity, Infinity, Infinity],
     max: [-Infinity, -Infinity, -Infinity],
-    totalTris: 0,
     totalInstances: 0,
     plateConfig,
     objectExtruders,
@@ -1160,7 +1148,7 @@ export async function parse3mf(
     const nodeKey = `${partKey}#${objectid}`;
     if (ancestors.has(nodeKey)) throw componentCycle(objectid);
     ancestors.add(nodeKey);
-    if (obj.tris.length > 0) placeMaster(obj, part, matrix, nodeKey, st, lim);
+    if (obj.tris.length > 0) placeMaster(obj, part, matrix, nodeKey, st);
     for (const comp of obj.components) {
       const targetPart = comp.path !== undefined ? await getPartByPath(comp.path) : part;
       if (targetPart === null) continue;
