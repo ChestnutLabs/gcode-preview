@@ -90,6 +90,30 @@ describe('parse3mf expanded-total budget (#449)', () => {
     );
   });
 
+  // The rels bytes count toward the same archive total as the main part: a fresh budget for the rels read would
+  // let the main part through at one byte under the sum. The main part is a self-contained mesh (no external part).
+  const RELS_ONLY_ENTRIES: BuildEntry[] = [
+    { name: '_rels/.rels', data: RELS },
+    { name: '3D/main.model', data: EXTERNAL }
+  ];
+
+  it('rels + main part share one budget: at the sum passes', async () => {
+    h.total = RELS.length + EXTERNAL.length;
+    const scene = await parse3mf(buildZip(RELS_ONLY_ENTRIES).bytes);
+    expect(scene.objects).toHaveLength(1);
+  });
+
+  it('rels + main part share one budget: one byte under the sum → E_MODEL_TOO_LARGE on the main part', async () => {
+    const total = RELS.length + EXTERNAL.length - 1;
+    h.total = total;
+    const e = await modelErr(parse3mf(buildZip(RELS_ONLY_ENTRIES).bytes));
+    expect(e.code).toBe('E_MODEL_TOO_LARGE');
+    expect(e.message).toBe(
+      `3MF expands past ${total} bytes: entry '3d/main.model' claims ${EXTERNAL.length} B, ` +
+        `past the archive's ${total} B expanded total`
+    );
+  });
+
   it('a corrupt rels part → E_MODEL_PARSE (no raw ContainerError)', async () => {
     h.total = 1024 * 1024 * 1024;
     const bytes = buildZip([

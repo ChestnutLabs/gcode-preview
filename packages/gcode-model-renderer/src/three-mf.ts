@@ -19,6 +19,8 @@ import {
   ContainerError,
   DEFAULT_CONTAINER_LIMITS,
   ExpansionBudget,
+  // @internal in gcode-containers: safe to use here because all packages version in lockstep (one release line).
+  locateModelPart,
   type ZipDirectory
 } from '@chestnutlabs/gcode-containers';
 import {
@@ -1012,22 +1014,16 @@ export async function parse3mf(
   const entryByName = (nameLower: string): ZipDirectory['entries'][number] | undefined =>
     dir.entries.find((e) => e.name.toLowerCase() === nameLower);
 
-  // Locate the primary model part: conventional path, then OPC StartPart, then any *.model.
-  let mainEntry = entryByName('3d/3dmodel.model');
-  if (mainEntry === undefined) {
-    const rels = entryByName('_rels/.rels');
-    if (rels !== undefined) {
-      let relXml: string;
-      try {
-        relXml = new TextDecoder().decode(await extractEntry(bytes, rels, climits.maxMetadataBytes, budget));
-      } catch (e) {
-        throw unzipFailure(e);
-      }
-      const target = /Target="\/?([^"]+\.model)"/i.exec(relXml)?.[1];
-      if (target !== undefined) mainEntry = entryByName(target.toLowerCase());
-    }
+  // The primary model part, by the rule the preview-kind detector uses (locateModelPart): the conventional path,
+  // then the OPC root relationship target, then any *.model. The rels read is capped like any metadata entry.
+  let mainEntry: ZipDirectory['entries'][number] | undefined;
+  try {
+    mainEntry = await locateModelPart(dir.entries, async (rels) =>
+      new TextDecoder().decode(await extractEntry(bytes, rels, climits.maxMetadataBytes, budget))
+    );
+  } catch (e) {
+    throw unzipFailure(e);
   }
-  if (mainEntry === undefined) mainEntry = dir.entries.find((e) => e.name.toLowerCase().endsWith('.model'));
   if (mainEntry === undefined) throw new ModelParseError('E_MODEL_PARSE', '3MF contains no 3D model part');
 
   // Lazily parse model parts by absolute OPC path (production-extension components reference them).
