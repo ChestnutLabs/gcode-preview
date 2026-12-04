@@ -253,7 +253,7 @@ export class GcodeModelViewerElement extends HTMLElement {
   get raw(): { viewer: () => ModelViewer | null } {
     return this.requireController().raw;
   }
-  setSource(input: ModelSourceInput): Promise<import('@chestnutlabs/gcode-model-renderer').ModelReadyInfo> {
+  setSource(input: ModelSourceInput): Promise<import('@chestnutlabs/gcode-model-renderer').ModelLoadOutcome> {
     return this.requireController().controls.setSource(input);
   }
   capture(opts?: CaptureOptions): Promise<Blob> {

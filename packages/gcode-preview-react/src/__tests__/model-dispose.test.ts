@@ -62,7 +62,7 @@ describe('<ModelViewer> (react) — disposes its controller on unmount (regressi
     expect(disposedAfter).toBe(true); // unmount must dispose the controller
   });
 
-  it('a handle call after unmount is refused (E_MODEL_PREVIEW_DISPOSED), never a rebuilt controller that hangs', async () => {
+  it('a handle call after unmount resolves an E_MODEL_PREVIEW_DISPOSED error, never a rebuilt controller that hangs', async () => {
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
     spy.disposes.length = 0;
     const host = document.createElement('div');
@@ -78,15 +78,16 @@ describe('<ModelViewer> (react) — disposes its controller on unmount (regressi
     host.remove();
     const outcome = await Promise.race([
       handle.setSource({ kind: 'stl', bytes: new Uint8Array(84) }).then(
-        () => 'resolved',
-        (e: unknown) => (e as Error).message
+        (o) => o,
+        (e: unknown) => ({ rejected: (e as Error).message })
       ),
       new Promise<string>((r) => setTimeout(() => r('HANG'), 2_000))
     ]);
-    expect(outcome).toBe('E_MODEL_PREVIEW_DISPOSED');
-    await expect(handle.controls.setSource({ kind: 'stl', bytes: new Uint8Array(84) })).rejects.toThrow(
-      'E_MODEL_PREVIEW_DISPOSED'
-    );
+    expect(outcome).toMatchObject({ ok: false, error: { code: 'E_MODEL_PREVIEW_DISPOSED' } });
+    await expect(handle.controls.setSource({ kind: 'stl', bytes: new Uint8Array(84) })).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'E_MODEL_PREVIEW_DISPOSED' }
+    });
     expect(spy.disposes.length).toBe(created); // no controller was rebuilt after the unmount
   });
 });

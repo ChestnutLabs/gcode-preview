@@ -135,10 +135,33 @@ export interface ModelPreviewState {
   error: { code: string; message: string } | null;
 }
 
+/** Why a model load failed: on a failed {@link ModelLoadOutcome}. Match on `code`, not `message`. */
+export interface ModelPreviewError {
+  /** A stable code such as `E_MODEL_PARSE` or `E_MODEL_PREVIEW_DISPOSED`. */
+  code: string;
+  /** Human-readable detail. */
+  message: string;
+  /** The original error, when there is one. */
+  cause?: unknown;
+}
+
+/**
+ * What `controls.setSource` resolves with. It never rejects (same contract as the toolpath `ParseOutcome`):
+ * check `ok`. A load that was replaced by a newer `setSource`, or ended by `dispose()` before it finished,
+ * resolves `{ ok: false, cancelled: true }` and emits no event.
+ */
+export type ModelLoadOutcome =
+  | { ok: true; result: ModelReadyInfo }
+  | { ok: false; cancelled: true }
+  | { ok: false; cancelled?: false; error: ModelPreviewError };
+
 /** Imperative controls — a thin proxy over the engine, queued until the canvas binds. */
 export interface ModelPreviewControls {
-  /** Parse → build → frame → `ready`. Async (3MF unzips). Overlapping calls are last-wins. */
-  setSource(input: ModelSourceInput): Promise<ModelReadyInfo>;
+  /**
+   * Parse → build → frame → `ready`. Async (3MF unzips). Overlapping calls are last-wins. Resolves a
+   * {@link ModelLoadOutcome}; never rejects.
+   */
+  setSource(input: ModelSourceInput): Promise<ModelLoadOutcome>;
   setView(view: PresentationView | CameraView): void;
   getCameraState(): CameraState | null;
   setCameraState(state: CameraState): void;
@@ -221,8 +244,36 @@ export function createModelPreviewController(options: ModelPreviewControllerOpti
   let lastSource: ModelSourceInput | null = null;
   /** Control ops issued before the engine exists; replayed in order on bind. */
   const pendingOps: Array<(v: ModelViewer) => void> = [];
-  /** Callers of `setSource` before the engine exists — settled by the replayed load. */
-  const pendingSourceWaiters: Array<{ resolve: (i: ModelReadyInfo) => void; reject: (e: unknown) => void }> = [];
+  /** The caller of the newest `setSource` (each call supersedes the last) — settled when its load ends. */
+  let activeLoad: ((o: ModelLoadOutcome) => void) | null = null;
+  /** Counts engine loads; a result from an older run (superseded, or an engine since replaced) is ignored. */
+  let runId = 0;
+  const settleActive = (o: ModelLoadOutcome): void => {
+    const done = activeLoad;
+    activeLoad = null;
+    done?.(o);
+  };
+  /** Run `lastSource` on the current engine; its result settles the active caller unless a newer run began. */
+  const runLoad = (v: ModelViewer, input: ModelSourceInput): void => {
+    const id = ++runId;
+    v.setSource(input).then(
+      (info) => {
+        if (id === runId) settleActive({ ok: true, result: info });
+      },
+      (err: unknown) => {
+        if (id !== runId) return;
+        const e = err as { code?: unknown; message?: unknown } | null;
+        settleActive({
+          ok: false,
+          error: {
+            code: typeof e?.code === 'string' ? e.code : 'E_MODEL_PARSE',
+            message: err instanceof Error ? err.message : String(err),
+            cause: err
+          }
+        });
+      }
+    );
+  };
 
   // The plate look and the lens are remembered here (not only in the engine), so a canvas rebind — a
   // StrictMode remount, a replaced canvas — rebuilds the engine with the latest values, not the initial ones.
@@ -354,6 +405,7 @@ export function createModelPreviewController(options: ModelPreviewControllerOpti
     if (engine !== null) {
       engine.dispose();
       engine = null;
+      runId++; // the old engine's in-flight load is dead; a replay below (or a later bind) settles the caller
     }
     boundCanvas = canvas;
     if (canvas === null) return;
@@ -367,28 +419,24 @@ export function createModelPreviewController(options: ModelPreviewControllerOpti
     // Replay the last source so the model persists across a canvas rebind.
     if (lastSource !== null) {
       mutate({ loading: true, error: null });
-      v.setSource(lastSource).then(
-        (info) => {
-          const waiters = pendingSourceWaiters.splice(0, pendingSourceWaiters.length);
-          for (const w of waiters) w.resolve(info);
-        },
-        (err) => {
-          const waiters = pendingSourceWaiters.splice(0, pendingSourceWaiters.length);
-          for (const w of waiters) w.reject(err);
-        }
-      );
+      runLoad(v, lastSource);
     }
   }
 
   const controls: ModelPreviewControls = {
     setSource(input) {
-      if (disposed) return Promise.reject(new Error('E_MODEL_PREVIEW_DISPOSED'));
+      if (disposed) {
+        const message = 'model preview is disposed';
+        return Promise.resolve({ ok: false, error: { code: 'E_MODEL_PREVIEW_DISPOSED', message } });
+      }
+      // A newer call supersedes the one in flight: its caller learns at once (no event; it never reported).
+      settleActive({ ok: false, cancelled: true });
       lastSource = input;
       mutate({ loading: true, error: null });
-      if (engine !== null) return engine.setSource(input);
-      // No canvas yet: settle when the engine binds and replays this source.
-      return new Promise<ModelReadyInfo>((resolve, reject) => {
-        pendingSourceWaiters.push({ resolve, reject });
+      return new Promise<ModelLoadOutcome>((resolve) => {
+        activeLoad = resolve;
+        // No canvas yet: the engine's replay at bind settles this caller.
+        if (engine !== null) runLoad(engine, input);
       });
     },
     setView(view) {
@@ -475,9 +523,8 @@ export function createModelPreviewController(options: ModelPreviewControllerOpti
     engine = null;
     boundCanvas = null;
     pendingOps.length = 0;
-    for (const w of pendingSourceWaiters.splice(0, pendingSourceWaiters.length)) {
-      w.reject(new Error('E_MODEL_PREVIEW_DISPOSED'));
-    }
+    // A load in flight is cancelled, as core's parse is: no event (the listeners are the consumer's to drop).
+    settleActive({ ok: false, cancelled: true });
     // A load still in flight never reports `ready` (the engine drops it, #607): `loading` must not stay true.
     if (snapshot.loading) mutate({ loading: false });
   }

@@ -14,17 +14,26 @@ import {
   type ModelPreviewState,
   type ModelViewer,
   type ModelViewerEvent,
-  type ModelReadyInfo
+  type ModelReadyInfo,
+  type ModelLoadOutcome,
+  type ModelPreviewError
 } from '@chestnutlabs/gcode-model-renderer';
 import type { CaptureOptions } from '@chestnutlabs/gcode-renderer-three';
 
-export type { ModelPreviewControls, ModelPreviewState, ModelViewerEvent, ModelReadyInfo };
+export type {
+  ModelPreviewControls,
+  ModelPreviewState,
+  ModelViewerEvent,
+  ModelReadyInfo,
+  ModelLoadOutcome,
+  ModelPreviewError
+};
 export type UseModelViewerOptions = ModelPreviewControllerOptions;
 
 export interface ModelViewerHandle {
   /** Attach as `<canvas ref={viewer.canvasRef} />`; null detaches safely. */
   canvasRef: (el: HTMLCanvasElement | null) => void;
-  /** Parse → build → frame → `ready`. Also reachable as `controls.setSource`. */
+  /** Parse → build → frame → `ready`; resolves a `ModelLoadOutcome` (never rejects). Also reachable as `controls.setSource`. */
   setSource: ModelPreviewControls['setSource'];
   /** Capture the current view as an image `Blob` (also `controls.capture`). */
   capture(opts?: CaptureOptions): Promise<Blob>;
@@ -41,7 +50,7 @@ interface Slot {
   disposed: boolean;
   /**
    * True once the unmount cleanup ran and nothing re-subscribed since. A handle call then reaches the disposed
-   * controller (setSource rejects `E_MODEL_PREVIEW_DISPOSED`) instead of rebuilding one that no canvas will bind.
+   * controller (setSource resolves an `E_MODEL_PREVIEW_DISPOSED` error outcome) instead of rebuilding one that no canvas will bind.
    */
   unmounted: boolean;
   canvas: HTMLCanvasElement | null;

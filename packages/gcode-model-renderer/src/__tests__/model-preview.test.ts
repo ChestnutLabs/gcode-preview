@@ -69,8 +69,8 @@ describe('createModelPreviewController (DD-031)', () => {
     const seen: boolean[] = [];
     c.onStateChange((s) => seen.push(s.ready));
     c.bindCanvas(stubCanvas());
-    const info = await c.controls.setSource({ kind: 'stl', bytes: makeBinaryStl() });
-    expect(info.objectCount).toBe(1);
+    const out = await c.controls.setSource({ kind: 'stl', bytes: makeBinaryStl() });
+    expect(out.ok && out.result.objectCount).toBe(1);
     const s = c.getState();
     expect(s.ready).toBe(true);
     expect(s.loading).toBe(false);
@@ -94,8 +94,8 @@ describe('createModelPreviewController (DD-031)', () => {
     const pending = c.controls.setSource({ kind: 'stl', bytes: makeBinaryStl() });
     expect(c.getState().loading).toBe(true); // optimistic loading before the engine exists
     c.bindCanvas(stubCanvas());
-    const info = await pending;
-    expect(info.objectCount).toBe(1);
+    const out = await pending;
+    expect(out.ok && out.result.objectCount).toBe(1);
     expect(c.getState().ready).toBe(true);
     c.dispose();
   });
