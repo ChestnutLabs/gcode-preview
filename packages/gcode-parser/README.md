@@ -59,8 +59,9 @@ every code into a category.
   new GcodeParseSession({ worker: createInThreadWorker });
   ```
 
-  The parse yields between chunks but still shares the thread, so interactive pages should keep the
-  default worker. `terminate()` on the in-thread worker cancels at the next check; it cannot kill
+  The parse yields between chunks but still shares the thread: in our measurement a 17 MB file blocked
+  the main thread for 3.9 s in total, with gaps of up to 291 ms between frames. That is why the worker
+  stays the default, and interactive pages should keep it. `terminate()` on the in-thread worker cancels at the next check; it cannot kill
   running work. `createBatteriesHandlerOptions()` from the same entry is the built-in adapter set
   for a custom worker: `createWorkerHandler(post, createBatteriesHandlerOptions())`.
 

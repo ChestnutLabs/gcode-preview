@@ -146,5 +146,7 @@ export async function parseInThread(
     return result;
   } finally {
     signal?.removeEventListener('abort', onAbort);
+    // Every exit (result, rejection, abort, a throwing onProgress) releases the session and its stand-in.
+    session.dispose();
   }
 }
