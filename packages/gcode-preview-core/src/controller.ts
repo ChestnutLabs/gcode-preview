@@ -645,6 +645,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
   const progressClock: () => number = options.progressClock ?? Date.now;
   // The one internal stale-tick interval (opt-in; null when off, stopped or never started).
   let progressTimer: ReturnType<typeof setInterval> | null = null;
+  let progressEpoch = 0;
   // Set while the tick clock disagrees with the observations' timestamps (see progressClock): kept in state.
   let clockMismatch: { record: DisclosureRecord; sentence: string } | null = null;
   // The consumer's requested colour mode, kept so a `filament` request (colour by the file's own filament
@@ -787,7 +788,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     progressTimer = setInterval(() => {
       const mapped = owner.tick(progressClock());
       publishProgress(mapped);
-      if (mapped.stale) stopProgressTick();
+      if (mapped.stale && owner.tick(progressClock()).stale) stopProgressTick();
     }, period);
   }
 
@@ -1237,11 +1238,12 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     cancel: () => session.cancel(),
     observeProgress: (obs) => {
       if (mapper === null) return null;
+      const epoch = progressEpoch;
       const mapped = mapper.observe(obs);
       publishProgress(mapped);
       // A listener can dispose() synchronously (a Web Component calling el.remove()); dispose() cleared the
       // mapper and stopped the tick, so starting one now would leave an orphan timer.
-      if (disposed) return mapped;
+      if (disposed || epoch !== progressEpoch) return mapped;
       // A running tick has no clock to check a stamp-less observation against, and the mapper stops going
       // stale without a timestamp: end the tick (a later valid observation restarts it).
       if (!Number.isFinite(obs.timestampMs)) stopProgressTick();
@@ -1256,6 +1258,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     },
     clearProgress: () => {
       stopProgressTick();
+      progressEpoch++;
       dropClockMismatch();
       mapper?.reset();
       renderer?.setProgress(null);

@@ -188,6 +188,45 @@ describe('progressStaleAfterMs: the opt-in internal tick', () => {
     expect(() => vi.advanceTimersByTime(10_000)).not.toThrow();
   });
 
+  it('(P-g) a listener that calls clearProgress() during observeProgress leaves no timer and no later events', async () => {
+    const { controller, events } = await make({ progressStaleAfterMs: 1000, progressClock: () => 0 });
+    controller.onEvent((e) => {
+      if (e.type === 'mapped-progress') controller.clearProgress();
+    });
+    controller.observeProgress(obs(0));
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(600_000);
+    expect(mapped(events)).toHaveLength(1); // the observation only; no tick ever fires
+    controller.dispose();
+  });
+
+  it('(P-h) a listener that observes again inside the stale tick event keeps the tick alive until it is truly stale', async () => {
+    let now = 1000;
+    const { controller, events } = await make({ progressStaleAfterMs: 4000, progressClock: () => now });
+    controller.observeProgress(obs(1000));
+    let reentered = false;
+    controller.onEvent((e) => {
+      if (e.type === 'mapped-progress' && e.progress.stale && !reentered) {
+        reentered = true;
+        controller.observeProgress(obs(now)); // a fresh stamp: not stale any more
+      }
+    });
+    for (let i = 0; i < 5; i++) {
+      now += 1000; // now = 6000 on the fifth step: the first stale tick
+      vi.advanceTimersByTime(1000);
+    }
+    expect(reentered).toBe(true);
+    expect(mapped(events).at(-1)!.stale).toBe(false); // the re-observation is fresh...
+    expect(vi.getTimerCount()).toBe(1); // ...so the tick must still be running
+    for (let i = 0; i < 5; i++) {
+      now += 1000;
+      vi.advanceTimersByTime(1000);
+    }
+    expect(mapped(events).at(-1)!.stale).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    controller.dispose();
+  });
+
   it('a parse that fails still stops a live tick', async () => {
     const { controller } = await make({ progressStaleAfterMs: 1000, progressClock: () => 0 });
     controller.observeProgress(obs(0));
