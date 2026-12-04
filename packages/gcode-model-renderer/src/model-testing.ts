@@ -508,8 +508,10 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
       let loading: boolean;
       try {
         loading = a.getState().loading;
-      } catch {
-        loading = false; // an adapter that drops its state with the element (the Web Component) has nothing to show
+      } catch (e) {
+        // Only an adapter that drops its state with the element (the Web Component) has nothing to show.
+        if (!(e instanceof Error) || !e.message.includes('not connected to the DOM')) throw e;
+        loading = false;
       }
       expect(loading).toBe(false);
     });

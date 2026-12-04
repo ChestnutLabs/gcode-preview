@@ -361,6 +361,31 @@ describe('bind, rebind and dispose', () => {
     expect(r.c.getState().ready).toBe(true);
   });
 
+  it('dispose during a second load keeps the first load ready: true (#607)', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((res) => (release = res));
+    let calls = 0;
+    const loader: ModelLoader = {
+      kind: 'stl',
+      parse: async () => {
+        if (calls++ > 0) await gate;
+        return TRI();
+      }
+    };
+    const r = rig({ loaders: [loader] });
+    r.c.bindCanvas(sizedCanvas().canvas);
+    await r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) });
+    expect(r.c.getState().ready).toBe(true);
+    const second = r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(2) });
+    expect(r.c.getState().loading).toBe(true);
+    r.c.dispose();
+    expect(r.c.getState().loading).toBe(false);
+    expect(r.c.getState().ready).toBe(true);
+    release();
+    await second.catch(() => undefined);
+    expect(r.c.getState().ready).toBe(true);
+  });
+
   it('a rebind clears the previous error the moment the replay starts', async () => {
     let calls = 0;
     const flaky: ModelLoader = {
