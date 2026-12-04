@@ -2,7 +2,7 @@
 // controller with the literal value (defaults included), and every controller event reaches its dispatched event
 // with the literal payload. The controller is the recording stand-in from spy-model.mjs (installed with vi.mock in
 // the leg's model-wiring.test.mjs), so a mutant in the shell cannot hide behind engine behaviour.
-import { MODEL_STUB_CONTROLS, MODEL_STUB_GL } from '@chestnutlabs/gcode-model-renderer/testing';
+import { MODEL_STUB_CONTROLS, MODEL_STUB_GL, modelNullProps } from '@chestnutlabs/gcode-model-renderer/testing';
 import ModelViewer from '../../../packages/gcode-preview-svelte/src/model/ModelViewer.svelte';
 import { mountComponent } from './mount-api.mjs';
 import { created, fire, log, reset } from './spy-model.mjs';
@@ -126,17 +126,7 @@ export function registerModelWiring({ describe, it, expect, beforeEach, svelte, 
     });
 
     it('null at mount applies nothing and omits every construction option (the SDK null rule)', async () => {
-      const m = mountM({
-        view: null,
-        cameraState: null,
-        background: null,
-        interactionQuality: null,
-        cameraMode: null,
-        theme: null,
-        cameraFov: null,
-        pixelRatio: null,
-        showVolumeCage: null
-      });
+      const m = mountM({ ...modelNullProps(), cameraMode: null });
       await settle();
       expect(plain()).toEqual([]);
       const o = created[0].options;
@@ -160,16 +150,7 @@ export function registerModelWiring({ describe, it, expect, beforeEach, svelte, 
       });
       await settle();
       log.length = 0;
-      await m.set({
-        view: null,
-        cameraState: null,
-        background: null,
-        interactionQuality: null,
-        theme: null,
-        cameraFov: null,
-        pixelRatio: null,
-        showVolumeCage: null
-      });
+      await m.set(modelNullProps());
       expect(log).toEqual([]);
       m.unmount();
     });
