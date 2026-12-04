@@ -2,7 +2,8 @@
 
 **Status:** Draft. It needs owner sign-off before any code: it proposes a new published package and a new
 attack surface. **Q1 and Q4 are decided** (AnyBridge Lead, 2026-12-03, relayed by the gcode-preview lead).
-**Q2 and Q3 are open with the owner.**
+**Q2 and Q3 are decided** (owner, 2026-12-04: option (b) with the scoped `OPTIONAL_PEERS` gate change, and
+sandbox on by default with an explicit `unsafeNoSandbox`). Acceptance of the DD as a whole is still pending.
 **Authors/Owners:** Claude Code (builder G1), for the gcode-preview lead. Owner: Nathaniel Chestnut.
 **Date:** 2026-12-03 · **Last revised:** 2026-12-03
 **Owning issue:** [#612](https://github.com/ChestnutLabs/gcode-preview/issues/612) part (d), from AnyBridge
@@ -19,8 +20,8 @@ encoded output, packaged geometry worker), [SECURITY-REVIEW-DD-033](SECURITY-REV
 | # | Question | State | Recommendation / decision |
 |---|---|---|---|
 | Q1 | Ship a package, or a recipe only? | **Decided (conditional)** | **Ship a package**, `@chestnutlabs/gcode-preview-headless`, as the 15th lockstep package, **on condition that AnyBridge migrates its sidecar onto it** and deletes `browserLifecycle.mjs` and its own launch args. The one-step-further is adopted: the example sidecar has AnyBridge's shape. |
-| Q2 | How does it drive the browser? | Open (owner) | **Bring-your-own page** (a structural `PageLike`), plus a launcher for `playwright-core` declared as an **optional peer**. This needs an owner-approved change to the no-runtime-deps gate. AnyBridge: costs them nothing new. |
-| Q3 | Chromium sandbox policy | Open (owner) | **Sandbox on by default.** Starting without it needs an explicit, logged `unsafeNoSandbox: true`. AnyBridge agrees with this default and will keep the explicit opt-out until its probe passes. |
+| Q2 | How does it drive the browser? | **Decided** (owner, 2026-12-04) | **Bring-your-own page** (a structural `PageLike`), plus a launcher for `playwright-core` declared as an **optional peer**. This needs an owner-approved change to the no-runtime-deps gate. AnyBridge: costs them nothing new. |
+| Q3 | Chromium sandbox policy | **Decided** (owner, 2026-12-04) | **Sandbox on by default.** Starting without it needs an explicit, logged `unsafeNoSandbox: true`. AnyBridge agrees with this default and will keep the explicit opt-out until its probe passes. |
 | Q4 | CI | **Decided** | **One new required job**, pinned to the same Playwright image digest AnyBridge uses (`mcr.microsoft.com/playwright:v1.65.2-noble`), that runs the host end to end. It also closes the DD-008 §4.8 CI check that never landed. |
 
 Each question is worked through in §12 in the decision format (details, options, recommendation, one step
@@ -334,7 +335,8 @@ exception can't spread to other packages.
 deps" guarantee checkable.
 
 **AnyBridge input (2026-12-03):** (b) costs them nothing new, since their sidecar already ships Playwright.
-**Still open with the owner** (it changes the no-runtime-deps gate).
+**Decided by the owner (2026-12-04):** (b), including the one step further: a scoped `OPTIONAL_PEERS` allow-list
+in `check-no-runtime-deps`, with no other change to that gate.
 
 ### Q3. Chromium sandbox policy
 
@@ -364,7 +366,8 @@ rather than research.
 package; the explicit opt-out covers them meanwhile.
 
 **AnyBridge input (2026-12-03):** they agree sandbox-on is the right library default. They will run with an
-explicit, logged `unsafeNoSandbox` until their probe passes. **Still open with the owner.**
+explicit, logged `unsafeNoSandbox` until their probe passes. **Decided by the owner (2026-12-04):** sandbox on by
+default; starting without it needs the explicit, logged `unsafeNoSandbox: true`.
 
 ### Q4. CI cost
 
@@ -451,3 +454,4 @@ written, never typed from memory, and both repos bump it together.
 |---|---|---|
 | 2026-12-03 | First draft for owner review (#612 part d) | G1 (Claude Code) |
 | 2026-12-03 | AnyBridge Lead answers: Q1 decided (package, conditional on AnyBridge migrating; example sidecar in their shape); Q4 decided (one required job on AnyBridge's pinned Playwright image digest); Q2 and Q3 AnyBridge input recorded, still open with the owner; sandbox in their container and per-page cost stay unmeasured, with AnyBridge's probe as the verification; unmeasured estimates removed | G1 (Claude Code) |
+| 2026-12-04 | Owner decides Q2 (optional `playwright-core` peer, scoped `OPTIONAL_PEERS` gate change) and Q3 (sandbox on by default, explicit `unsafeNoSandbox`) | gcode-preview lead (Claude Code) |
