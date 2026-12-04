@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "..",
+    // Resolve sibling workspaces from SOURCE, like the vitest aliases: CI runs test:packages with no sibling dist,
+    // and a stale local dist would hide or fake a type regression.
+    "paths": {
+      "@chestnutlabs/toolpath-core": ["../toolpath-core/src/index.ts"],
+      "@chestnutlabs/gcode-dialects": ["../gcode-dialects/src/index.ts"],
+      "@chestnutlabs/gcode-containers": ["../gcode-containers/src/index.ts"],
+      "@chestnutlabs/gcode-bgcode": ["../gcode-bgcode/src/index.ts"]
+    }
+  },
+  // globals.d.ts: the ambient host declarations the package build relies on (TextDecoder, timers, Worker).
+  "include": ["src/globals.d.ts", "src/__tests__/**/*.test-d.ts"],
+  "exclude": ["dist"]
+}

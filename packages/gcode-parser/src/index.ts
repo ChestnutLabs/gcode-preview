@@ -13,6 +13,7 @@ export type {
   CommandEvent,
   ParseLimits,
   ParseOptions,
+  PenOptions,
   ParseResult,
   ParseStats,
   StopReason

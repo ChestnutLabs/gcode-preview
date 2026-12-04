@@ -211,7 +211,7 @@ function resolvePen(pen: unknown): ResolvedPen {
 
 export interface ParseOptions {
   parserVersion?: string;
-  /** Pen-plotter pen state (#579). Absent = today's behaviour exactly. See `PenOptions`. */
+  /** Pen-plotter pen state (#579). Absent = today's behaviour exactly. See {@link PenOptions}. */
   pen?: PenOptions;
   sourceId?: string;
   limits?: Partial<ParseLimits>;
