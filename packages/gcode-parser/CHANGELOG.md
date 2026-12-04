@@ -1,5 +1,65 @@
 # @chestnutlabs/gcode-parser
 
+## 0.25.0
+
+### Minor Changes
+
+- [#617](https://github.com/ChestnutLabs/gcode-preview/pull/617) [`550aa30`](https://github.com/ChestnutLabs/gcode-preview/commit/550aa307677d29ed348241af764e3d5511661590) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Errors now carry stable codes everywhere, a new `classifyError()` sorts them, and disclosures come as records too ([#611](https://github.com/ChestnutLabs/gcode-preview/issues/611)).
+  - **`classifyError(error)`** (from `@chestnutlabs/gcode-preview-core` or `@chestnutlabs/toolpath-core`) takes a thrown error, `state.error`, a parse `stopReason` or a bare code, and returns `{ code, category, inputRefusal }`. The categories are `empty`, `damaged`, `unsupported`, `encrypted`, `too-large`, `memory-budget`, `cancelled` and `fault`. It goes by the `code` only, and an unknown code is a `fault`. `ERROR_CODES` and `ERROR_CODE_CATEGORY` list every code. Codes and categories may grow in a minor release, so keep a default branch.
+  - **A limit that keeps a partial toolpath is not a refusal.** `E_LIMIT_BUFFER_BYTES` and `E_LIMIT_SEGMENTS` classify with `inputRefusal: false`.
+  - **Disclosure records.** `state.disclosures` holds the disclosure as `{ code, params }` records (`decimated`, `non-finite-skipped`), next to the unchanged `state.disclosure` text. Every adapter delivers them: React `onDisclosure(text, records)`, Vue `@disclosure` (text, records), the Web Component's `disclosure` event `detail.records`, and Svelte's new `disclosures` event. `getRenderStats()` adds `disclosureRecords` (`pool-serial-tubes`, `tubes-lines`) next to `disclosures`.
+
+  Behaviour changes:
+  - `BudgetExceededError` now has `code: 'E_LIMIT_BUFFER_BYTES'`.
+  - An `E_WORKER_CRASHED` message now reads what the browser reported, or `worker crashed: the browser gave no detail`, instead of `worker crashed: [object Event]`. The browser's event is on `error.cause`.
+
+- [#621](https://github.com/ChestnutLabs/gcode-preview/pull/621) [`8dfef50`](https://github.com/ChestnutLabs/gcode-preview/commit/8dfef50a02eeb97dae107aa024aff827d146ba6a) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - New `@chestnutlabs/gcode-parser/in-thread` entry: parse on the calling thread with everything the worker has,
+  meaning all dialects, `.gcode.3mf`, `.bgcode` and `{plate}`.
+  - `parseInThread(bytes, options)` resolves with the same `{ ir, stats, metadata }` as a worker parse. Pass
+    `signal` to cancel (rejects with `CancelledError`) and `onProgress` for progress.
+  - `createInThreadWorker` is a stand-in for the parse worker. Pass it where a worker factory is accepted, for
+    example `renderStill(bytes, { createWorker: createInThreadWorker })`. Hosts whose bundler can't emit our worker
+    file, or that have no `Worker` at all, now get thumbnails for `.gcode.3mf` and `.bgcode` too.
+  - `createBatteriesHandlerOptions()` returns the built-in adapter set, for a custom worker built with
+    `createWorkerHandler`.
+
+  The worker and the in-thread path now share one adapter list, so their results are the same: same limits, metadata,
+  warnings, plate handling and error codes. Two differences: in-thread, a `Uint8Array` input is not emptied, so you
+  can parse the same bytes again; and the parse shares the thread, so keep the default worker in interactive pages.
+  The default worker's output is unchanged.
+
+- [#619](https://github.com/ChestnutLabs/gcode-preview/pull/619) [`7cc3834`](https://github.com/ChestnutLabs/gcode-preview/commit/7cc38349bda15d0ed0dfe187f075cc6a0feac97e) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - - **Pen plotters can draw as cuts.** A pen lifted by a hobby servo (`M280 P0 S30`) or by Z was drawn as travel, so the
+  preview showed no drawing and `bounds` was empty. Tell the parser which values mean "pen down" with
+  `parseOptions.pen`: `{ servo: { pin?, downAngles: [min, max] } }` or `{ z: { downAtOrBelow } }`. Pen-down feed moves
+  become `Cut` and count in `bounds`; the plunge, the lift and every `G0` stay travel. With the option set, a matching
+  `M280` is no longer reported as `unsupported-command`, and the new `penState` capability is `known` once the file
+  moves the pen, `unavailable` otherwise (one `pen-state-no-match` info warning).
+  - Nothing is guessed. Without `pen` the parse is unchanged, including `M280` as an unsupported command. The Z rule is
+    off from the first sign of an FDM or spindle file (an `E` that moves the filament, `M3`/`M4`, `M82`/`M83`, `G92` with `E`, or
+    `M104`/`M109`/`M140`/`M190`) and never applies to a move carrying `E`, so FDM files read the same with the option set. A start that shows FDM codes only after a pen-down move (a Klipper `PRINT_START` macro with no `M83`/`M104` before the first move, or custom start G-code) cannot be told apart in advance: the strokes already drawn stay `Cut`, but `penState` is `inferred`, those strokes do not make `cutMoves` known, and one `pen-state-conflict` warning gives the segment count and the byte of the code that gave it away. A malformed `pen` throws `E_PARSE_OPTION`.
+
+### Patch Changes
+
+- [#632](https://github.com/ChestnutLabs/gcode-preview/pull/632) [`a78b8a4`](https://github.com/ChestnutLabs/gcode-preview/commit/a78b8a481f686539664887efabebb3c50f0df7b0) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - The geometry worker pool now reports a readable reason when a worker fails, and no longer leaks workers when one fails to start.
+  - A worker error Event used to show up as `pool→serial-tubes: [object Event]`. It now reads what the browser reported when the worker script throws (for example `Uncaught RangeError: … (blob:…:1)`), or `the browser gave no detail` when the event carries nothing, which is what Chromium reports for a CSP block or a missing worker file. The original event is kept as `error.cause`. The same wording helper now serves the parser's `E_WORKER_CRASHED` message (internal, not part of the supported API).
+  - If worker number k failed to start (for example a factory that throws on its k-th call, or a host that refuses more workers), the k-1 workers already created stayed running. They are now terminated, which also revokes their blob URLs, and the original error is rethrown.
+
+- [#628](https://github.com/ChestnutLabs/gcode-preview/pull/628) [`c8614dd`](https://github.com/ChestnutLabs/gcode-preview/commit/c8614dd36be9c028471f343296b74a5b59b5b06c) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - `maxProgramIterations` now bounds the whole file: canned-cycle `L` repeats and O-word loops draw from one shared
+  budget, one unit per `L` repeat. Before, each `L` was capped on its own, so a handful of `L1000000000` lines could run
+  the parse up to its segment ceiling. A cycle whose `L` is more than what is left repeats only that many times (at least
+  once) and reports `canned-cycle-repeat-limit`. Files without `L` repeats or O-word loops parse exactly as before.
+
+  The `canned-cycle-repeat-limit` code is unchanged, but its message text changed. It was
+  `L1000000000 exceeds the program iteration limit 50; the cycle repeats 50 times.` and is now
+  `L1000000000 exceeds the program iteration budget (limit 50, 50 left); the cycle repeats 50 times.` (or
+  `(limit 4, none left); the cycle runs once.`). Match on the code, not the text.
+
+- Updated dependencies [[`fbc113b`](https://github.com/ChestnutLabs/gcode-preview/commit/fbc113bff4847d6956559f9a0c273950cac94f15), [`550aa30`](https://github.com/ChestnutLabs/gcode-preview/commit/550aa307677d29ed348241af764e3d5511661590), [`4d37541`](https://github.com/ChestnutLabs/gcode-preview/commit/4d37541f51faea81685ca7332192a4c0aa023232), [`a78b8a4`](https://github.com/ChestnutLabs/gcode-preview/commit/a78b8a481f686539664887efabebb3c50f0df7b0), [`aabeb4b`](https://github.com/ChestnutLabs/gcode-preview/commit/aabeb4b5f0470023111e461d2047e0ae3960d202)]:
+  - @chestnutlabs/gcode-containers@0.25.0
+  - @chestnutlabs/toolpath-core@0.25.0
+  - @chestnutlabs/gcode-bgcode@0.25.0
+  - @chestnutlabs/gcode-dialects@0.25.0
+
 ## 0.24.0
 
 ### Patch Changes

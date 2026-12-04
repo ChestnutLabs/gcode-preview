@@ -1,5 +1,29 @@
 # @chestnutlabs/gcode-model-renderer
 
+## 0.25.0
+
+### Minor Changes
+
+- [#618](https://github.com/ChestnutLabs/gcode-preview/pull/618) [`d11bf2b`](https://github.com/ChestnutLabs/gcode-preview/commit/d11bf2baa94acf664d5b88371ad1fb0f7c871f24) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - The Studio look is now versioned, and `studioTheme(mode)` returns the new **studio@2**: a darker `#6f7378` plate,
+  2 mm thick (edge `#55595e`), with the grid and outline retuned to it. Black and white filament now stand out from
+  the plate about equally (3.35:1 and 3.51:1 in the validation render; studio@1 was 4.02 and 2.92). In light mode the
+  outline is drawn in `#141a22`, so the bed edge keeps 3:1.
+
+  To keep the look you have, pass `{ version: 1 }`: `studioTheme('dark', { version: 1 })` returns the v0.22.0 look
+  exactly. `STUDIO_LOOK_VERSION` (`2`) is the newest version. A `version` of `undefined` or `null` means the newest;
+  any other value that is not `1` or `2` throws `RangeError`. Unpinned `studioTheme(mode)` calls change look in this
+  release. New exports
+  `STUDIO_LOOK_VERSION`, `StudioLookVersion` and `StudioThemeOptions` come from `gcode-renderer-three` (and `/lite`),
+  `gcode-preview-core` and `gcode-model-renderer`. Every adapter takes the result through its existing `theme` input,
+  so nothing else changes.
+
+### Patch Changes
+
+- Updated dependencies [[`fbc113b`](https://github.com/ChestnutLabs/gcode-preview/commit/fbc113bff4847d6956559f9a0c273950cac94f15), [`550aa30`](https://github.com/ChestnutLabs/gcode-preview/commit/550aa307677d29ed348241af764e3d5511661590), [`4d37541`](https://github.com/ChestnutLabs/gcode-preview/commit/4d37541f51faea81685ca7332192a4c0aa023232), [`a78b8a4`](https://github.com/ChestnutLabs/gcode-preview/commit/a78b8a481f686539664887efabebb3c50f0df7b0), [`aabeb4b`](https://github.com/ChestnutLabs/gcode-preview/commit/aabeb4b5f0470023111e461d2047e0ae3960d202), [`d11bf2b`](https://github.com/ChestnutLabs/gcode-preview/commit/d11bf2baa94acf664d5b88371ad1fb0f7c871f24)]:
+  - @chestnutlabs/gcode-containers@0.25.0
+  - @chestnutlabs/toolpath-core@0.25.0
+  - @chestnutlabs/gcode-renderer-three@0.25.0
+
 ## 0.24.0
 
 ### Minor Changes
