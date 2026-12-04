@@ -67,6 +67,7 @@ import {
   type FeatureRoleValue,
   type MachineGeometry,
   type MappedProgress,
+  type PlateSummary,
   type ProgressMapper,
   type ProgressObservation,
   type ToolpathIR,
@@ -120,6 +121,13 @@ export type PreviewEvent =
 export interface PreviewControllerOptions {
   /** Custom worker factory (DD-005 slim/custom entries). Default: the batteries worker. */
   createWorker?: SessionOptions['worker'];
+  /**
+   * What `controls.selectPlate(n)` re-parses (#613). A `File` source is always kept (a handle, no copy). Bytes
+   * (`Uint8Array` / `ArrayBuffer`) are handed to the worker and detached, so they are kept only on request:
+   * `'copy'` keeps one private copy of each byte source (it holds the file's size in memory until the next
+   * parse). Unset, `selectPlate` on a byte source resolves `E_NO_RETAINED_SOURCE`.
+   */
+  retainSource?: 'copy';
   renderer?: {
     /**
      * Renderer implementation (DD-014 D5): `'3d'` (default) is the Three.js renderer; `'2d'` is the
@@ -285,6 +293,12 @@ export interface GcodePreviewState {
     warnings: number;
   } | null;
   metadata: DialectMetadata | undefined;
+  /**
+   * The plates of the loaded multi-plate container (`.gcode.3mf`): `list` is every plate found and `parsed` the
+   * index into it that this preview shows (the `plate` parse option, `selectPlate(n)`'s `n`). `null` before a
+   * parse and for a file without plates. Same data as `metadata.plates`, for a plate picker.
+   */
+  plates: { list: readonly PlateSummary[]; parsed: number } | null;
   activeQuality: QualityMode | null;
   presentation: ProgressPresentationMode;
   layerCount: number;
@@ -358,6 +372,16 @@ export const ALL_COLOR_MODES: readonly ColorModeName[] = [
  * next file starts with the whole toolpath visible, as before.
  */
 export interface GcodePreviewControls {
+  /**
+   * Show another plate of the loaded multi-plate container (`.gcode.3mf`) without re-sending the file (#613):
+   * re-parses the retained source with the last parse options and `plate: n` (an index into
+   * `state.plates.list`). It goes through the same last-wins path as `parse()`, so a newer call supersedes
+   * it (`{ ok: false, cancelled: true }`), and it costs one plate parse. A `File` source is kept
+   * automatically; a byte source only with the controller option `retainSource: 'copy'`. With nothing kept
+   * it resolves `{ ok: false, error: { code: 'E_NO_RETAINED_SOURCE' } }` and changes nothing. Throws
+   * `RangeError` at once for anything but a whole number >= 0.
+   */
+  selectPlate(plate: number): Promise<ParseOutcome>;
   /**
    * Clip to an inclusive layer range. Throws `RangeError` for a non-number or NaN end (±Infinity is an
    * open end). A call made before a file is shown applies to the file being loaded (see above).
@@ -507,6 +531,7 @@ const INITIAL_STATE: GcodePreviewState = {
   parseProgress: null,
   summary: null,
   metadata: undefined,
+  plates: null,
   activeQuality: null,
   presentation: 'hidden',
   layerCount: 0,
@@ -948,7 +973,43 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     renderer?.appendPartial(slice);
   });
 
-  async function parse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome> {
+  // #613: what selectPlate re-parses. A File is a handle (free to keep); bytes are kept only as an opt-in private
+  // copy (`retainSource: 'copy'`), because the worker takes the caller's buffer. The last parse options always.
+  let retained: File | Uint8Array | null = null;
+  let lastParseOpts: WireParseOptions | undefined;
+
+  function parse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome> {
+    if (!disposed) {
+      lastParseOpts = opts;
+      if (typeof File !== 'undefined' && input instanceof File) retained = input;
+      else if (options.retainSource === 'copy' && (input instanceof Uint8Array || input instanceof ArrayBuffer)) {
+        retained = toBytes(input).slice();
+      } else retained = null;
+    }
+    return runParse(input, opts);
+  }
+
+  function selectPlate(plate: number): Promise<ParseOutcome> {
+    if (!Number.isInteger(plate) || plate < 0) {
+      throw new RangeError(`selectPlate needs a plate index that is a whole number >= 0 (got ${String(plate)})`);
+    }
+    if (disposed) return runParse(new Uint8Array(0));
+    const source = retained;
+    if (source === null) {
+      return Promise.resolve({
+        ok: false,
+        error: previewError(
+          'E_NO_RETAINED_SOURCE',
+          "selectPlate has no source to re-parse: pass a File, or create the preview with retainSource: 'copy' for bytes"
+        )
+      });
+    }
+    lastParseOpts = { ...lastParseOpts, plate };
+    // The worker takes (detaches) the buffer it is given, so a byte source goes in as a fresh copy.
+    return runParse(source instanceof Uint8Array ? source.slice() : source, lastParseOpts);
+  }
+
+  async function runParse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome> {
     if (disposed) return { ok: false, error: { code: 'E_DISPOSED', message: 'preview disposed' } };
     const gen = ++parseGen;
     // Set before the wait below: a parse started while another is still settling (a parse-complete handler
@@ -1037,6 +1098,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
           warnings: result.ir.header.warnings.length
         },
         metadata: result.metadata,
+        plates: result.metadata?.plates ?? null,
         presentation: 'hidden',
         totalTimeMs,
         timeEstimateSource,
@@ -1100,6 +1162,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
   }
 
   const controls: GcodePreviewControls = {
+    selectPlate,
     // Controls queue when the (async) renderer isn't ready yet, then replay in order on bind.
     setLayerRange: (a, b) => {
       checkPosition('setLayerRange startLayer', a);
@@ -1226,6 +1289,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     // No queue clear: once disposed, nothing replays it (bindCanvas and an in-flight 3D load both return).
     disposeRenderer();
     lastIR = null;
+    retained = null;
     timeAxis = null;
     mapper = null;
     listeners.clear();

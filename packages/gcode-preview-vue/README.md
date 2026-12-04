@@ -64,6 +64,21 @@ exposed for template refs, typed as `GcodePreviewExposed` (`ref<GcodePreviewExpo
 `isColorModeAvailable(mode)`, and `capture(opts?)` (image `Blob`, also `handle.capture`). The handle
 `state` carries capability-aware UI data (`availableColorModes`, `hasRetractions`, `hasColorChanges`).
 
+## Multi-plate files (`.gcode.3mf`)
+
+Show another plate without sending the file again. Give the component a `File` and a `plate`; changing
+`plate` re-parses the file the preview kept, and `preview.state.plates` lists the plates for a picker.
+
+```vue
+<GcodePreview :source="file" :plate="plate" />
+<!-- preview.state.plates → { list: [{ index, name }, …], parsed } (null for a file without plates) -->
+<!-- preview.controls.selectPlate(2) → Promise<ParseOutcome>, the imperative form -->
+```
+
+A `File` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retain-source="copy"`
+(one private copy); without it `selectPlate` resolves `E_NO_RETAINED_SOURCE`. See
+[Adapters](../../docs/manual/adapters.md).
+
 ## Headless composable (build your own controls)
 
 ```ts

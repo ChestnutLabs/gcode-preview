@@ -177,6 +177,8 @@ export const TEST_MACHINE: MachineGeometry = {
 export class SuiteStubWorker {
   static created = 0;
   static terminated = 0;
+  /** The `plate` option of each parse any SuiteStubWorker was sent, in order (`undefined` when none was set). */
+  static plates: (number | undefined)[] = [];
   onmessage: ((ev: { data: unknown }) => void) | null = null;
   onerror: ((err: unknown) => void) | null = null;
   /** `ir` overrides the IR every parse returns (default {@link makeTestIR}). */
@@ -186,8 +188,9 @@ export class SuiteStubWorker {
   ) {
     SuiteStubWorker.created++;
   }
-  postMessage(msg: { type: string; id: number }): void {
+  postMessage(msg: { type: string; id: number; opts?: { plate?: number } }): void {
     if (msg.type === 'parse') {
+      SuiteStubWorker.plates.push(msg.opts?.plate);
       queueMicrotask(() => {
         this.onmessage?.({
           data: {
@@ -277,6 +280,7 @@ export function installSuite2DProbe(): Suite2DProbe {
  * method without listing it here fails the type check.
  */
 const CONTROL_KEYS: Record<keyof GcodePreviewControls, true> = {
+  selectPlate: true,
   setLayerRange: true,
   setScrubPosition: true,
   setScrubTime: true,
@@ -319,6 +323,7 @@ const STATE_KEYS: Record<keyof GcodePreviewState, true> = {
   parseProgress: true,
   summary: true,
   metadata: true,
+  plates: true,
   activeQuality: true,
   presentation: true,
   layerCount: true,
@@ -760,6 +765,37 @@ export function runBehavioralSuite(name: string, api: TestApi, rawHarness: Adapt
       await a.dispose();
     });
 
+    it('selectPlate on a byte source with no retained copy resolves E_NO_RETAINED_SOURCE and changes nothing (#613)', async () => {
+      const a = await harness.create();
+      await a.parse(new Uint8Array(1_000));
+      await a.settle();
+      const before = a.getState();
+      const out = (await a.controls.selectPlate(1)) as { ok: boolean; error?: { code: string } };
+      await a.settle();
+      expect(out.ok).toBe(false);
+      expect(out.error?.code).toBe('E_NO_RETAINED_SOURCE');
+      // No parse ran: the file shown, the plate list (null for a single-plate file) and `parsing` are as they were.
+      const after = a.getState();
+      expect(after.parsing).toBe(false);
+      expect(after.segmentCount).toBe(before.segmentCount);
+      expect(after.plates).toBeNull();
+      await a.dispose();
+    });
+
+    it('selectPlate rejects a plate that is not a whole number >= 0 at once, with a RangeError (#613)', async () => {
+      const a = await harness.create();
+      let caught = '';
+      for (const bad of [-1, 1.5, Number.NaN, null as unknown as number, undefined as unknown as number]) {
+        try {
+          void a.controls.selectPlate(bad);
+        } catch (err) {
+          caught += err instanceof RangeError ? 'R' : '?';
+        }
+      }
+      expect(caught).toBe('RRRRR');
+      await a.dispose();
+    });
+
     it('honors DD-005 bed precedence: consumer volume blocks auto-apply, discovery is evented', async () => {
       const a = await harness.create({ machine: TEST_MACHINE, consumerVolume: true });
       const events: PreviewEvent[] = [];
@@ -1078,6 +1114,10 @@ export interface ComponentMountOptions {
   progressStaleAfterMs?: number;
   /** The component's `progressClock` prop/property at mount (#614). */
   progressClock?: () => number;
+  /** The component's `plate` prop / attribute at mount (#613). */
+  plate?: number;
+  /** The component's `retainSource` prop / `retain-source` attribute at mount (#613). */
+  retainSource?: 'copy';
   /**
    * Replaces the harness's stub GL factory in the component's renderer options (#589): a factory that throws is a
    * renderer that loaded but could not start.
@@ -1107,6 +1147,8 @@ export interface MountedComponent {
   setSource?(bytes: Uint8Array): Promise<void> | void;
   /** Set the component's `parseOptions` prop/property, inside the framework's update scope (re-parse parity). */
   setParseOptions?(opts: WireParseOptions | undefined): Promise<void> | void;
+  /** Set the component's `plate` prop / attribute, inside the framework's update scope (#613). */
+  setPlate?(plate: number): Promise<void> | void;
   /** The bound renderer's first chunk draw count, as {@link AdapterInstance.firstChunkDrawCount} (Part C). */
   firstChunkDrawCount?(): number;
   /** The component's own preview handle's `controls` (Part C: a ready-time call, as a consumer makes it). */
@@ -1632,6 +1674,31 @@ export function runComponentConformanceSuite(name: string, api: TestApi, harness
       await m.setSource(new Uint8Array(1_000));
       await m.settle();
       expect(ready).toBe(2);
+      await m.unmount();
+    });
+
+    it('the plate prop: the source parses with it, a change re-parses the retained source once, the same value does not (#613)', async () => {
+      let ready = 0;
+      const m = await harness.mount({ ...quiet, onReady: () => ready++ }, { plate: 1, retainSource: 'copy' });
+      if (m.setSource === undefined || m.setPlate === undefined) {
+        throw new Error('harness must implement setSource and setPlate (#613)');
+      }
+      SuiteStubWorker.plates.length = 0;
+      await m.setSource(new Uint8Array(1_000));
+      await m.settle();
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1]'); // the mount-time plate rides the source's parse
+      expect(ready).toBe(1);
+      await m.setPlate(2); // no bytes sent: the retained copy is re-parsed
+      await m.settle();
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2]');
+      expect(ready).toBe(2);
+      await m.setPlate(2); // unchanged: no parse
+      await m.settle();
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2]');
+      expect(ready).toBe(2);
+      await m.setSource(new Uint8Array(1_000)); // a new file keeps the plate the prop holds
+      await m.settle();
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2,2]');
       await m.unmount();
     });
   });

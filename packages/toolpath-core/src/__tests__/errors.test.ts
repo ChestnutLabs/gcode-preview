@@ -149,6 +149,7 @@ describe('classifyError (#611)', () => {
       E_MODEL_TOO_MANY_TRIANGLES: 'too-large',
       E_MODEL_TOO_MANY_VERTICES: 'too-large',
       E_MODEL_UNSUPPORTED_KIND: 'unsupported',
+      E_NO_RETAINED_SOURCE: 'fault',
       E_PARSE_OPTION: 'fault',
       E_POST_FAILED: 'fault',
       E_PREVIEW_BUILD: 'fault',
@@ -170,6 +171,6 @@ describe('classifyError (#611)', () => {
 
   it('ERROR_CODES lists exactly the keys of the category map, sorted', () => {
     expect([...ERROR_CODES]).toEqual(Object.keys(ERROR_CODE_CATEGORY).sort());
-    expect(ERROR_CODES.length).toBe(64);
+    expect(ERROR_CODES.length).toBe(65);
   });
 });
