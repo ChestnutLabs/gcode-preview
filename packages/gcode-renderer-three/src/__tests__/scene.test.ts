@@ -895,17 +895,52 @@ describe('tubes quality mode (phase 4)', () => {
     const stats = h.renderer.getRenderStats();
     expect(stats?.disclosureRecords.map((r) => r.code)).toEqual(['tubes-lines']);
     expect(stats?.disclosures).toEqual([`tubes→lines: ${stats?.disclosureRecords[0].params.reason}`]);
-    // A defensive copy: a consumer changing the snapshot it was handed must not rewrite the renderer's
-    // live records, which every later snapshot of this build is assembled from (getRenderStats returns
-    // the cached snapshot, so re-assemble it the way the renderer does on its next build-complete).
+    // The snapshot is deep-frozen, so a consumer cannot rewrite it (a write throws), and it is a COPY: the
+    // renderer's live records, which every later snapshot of this build is assembled from, are not frozen.
     const reason = stats?.disclosureRecords[0].params.reason;
-    (stats!.disclosureRecords[0].params as Record<string, unknown>).reason = 'tampered';
-    stats!.disclosureRecords.push({ code: 'extra', params: {} });
-    const next = (h.renderer as unknown as { assembleRenderStats(): RenderStats }).assembleRenderStats();
+    expect(() => {
+      (stats!.disclosureRecords[0].params as Record<string, unknown>).reason = 'tampered';
+    }).toThrow(TypeError);
+    expect(() => stats!.disclosureRecords.push({ code: 'extra', params: {} })).toThrow(TypeError);
+    const live = h.renderer as unknown as {
+      buildDisclosureRecords: { params: object }[];
+      buildDisclosures: string[];
+      assembleRenderStats(): RenderStats;
+    };
+    expect(Object.isFrozen(live.buildDisclosureRecords)).toBe(false);
+    expect(Object.isFrozen(live.buildDisclosureRecords[0])).toBe(false);
+    expect(Object.isFrozen(live.buildDisclosureRecords[0].params)).toBe(false);
+    expect(Object.isFrozen(live.buildDisclosures)).toBe(false);
+    const next = live.assembleRenderStats();
     expect(next.disclosureRecords).toEqual([{ code: 'tubes-lines', params: { reason } }]);
+    expect(next).not.toBe(stats);
     h.renderer.setQualityMode('full');
     h.runTicks();
     expect(h.renderer.getRenderStats()?.disclosureRecords).toEqual([]);
+  });
+
+  it('the getRenderStats() snapshot is deep-frozen and is one stable object per build', () => {
+    const h = makeHarness({ quality: 'tubes', tubeByteBudget: 1 }); // the tubes→lines fallback gives a record
+    h.renderer.setIR(makeIR(2, 100));
+    h.runTicks();
+    const stats = h.renderer.getRenderStats()!;
+    expect(stats.disclosureRecords).toHaveLength(1);
+    expect(Object.isFrozen(stats)).toBe(true);
+    expect(Object.isFrozen(stats.disclosures)).toBe(true);
+    expect(Object.isFrozen(stats.disclosureRecords)).toBe(true);
+    expect(Object.isFrozen(stats.disclosureRecords[0])).toBe(true);
+    expect(Object.isFrozen(stats.disclosureRecords[0].params)).toBe(true);
+    // A write throws (this module is strict) and changes nothing.
+    expect(() => {
+      (stats as { drawCalls: number | null }).drawCalls = 99;
+    }).toThrow(TypeError);
+    expect(() => stats.disclosures.push('x')).toThrow(TypeError);
+    // The same object every time, values unchanged; the renderStats event carries that very object.
+    const again = h.renderer.getRenderStats();
+    expect(again).toBe(stats);
+    expect(again?.drawCalls).not.toBe(99);
+    const emitted = h.events.filter((e) => e.type === 'renderStats');
+    expect((emitted[emitted.length - 1] as { stats: unknown }).stats).toBe(stats);
   });
 
   it("qualityMode 'fast' renders flat lines regardless of the requested tubes tier (DD-023 Phase B)", () => {

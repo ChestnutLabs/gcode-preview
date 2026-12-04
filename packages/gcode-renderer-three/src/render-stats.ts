@@ -16,7 +16,7 @@
 import type { DisclosureRecord } from '@chestnutlabs/toolpath-core';
 import { classifyRenderer, type RenderCapability } from './capability.js';
 
-/** A single immutable render-diagnostics snapshot (DD-027 §4). */
+/** A single immutable render-diagnostics snapshot (DD-027 §4): deep-frozen when assembled (a write throws a `TypeError` in strict mode). */
 export interface RenderStats {
   // ─── "What renderer am I actually using?" ───
   /** Which rendering backend produced this frame. */
@@ -75,6 +75,20 @@ export interface RenderStats {
   firstRenderMs: number | null;
   /** Parse-start → first full render — `null` on the renderer snapshot (core fills it; Phase 2). */
   totalReadyMs: number | null;
+}
+
+/**
+ * Freeze a snapshot where it is assembled: the object, its `disclosures` and `disclosureRecords` arrays, each
+ * record and each record's `params`. `getRenderStats()` and the `renderStats` event hand every caller the SAME
+ * object, so a caller that wrote to it would otherwise change what every other caller sees. A write now throws
+ * a `TypeError` in strict mode (ES modules are strict) and is ignored in sloppy mode.
+ */
+export function freezeRenderStats(stats: RenderStats): Readonly<RenderStats> {
+  for (const record of stats.disclosureRecords) Object.freeze(record.params);
+  for (const record of stats.disclosureRecords) Object.freeze(record);
+  Object.freeze(stats.disclosureRecords);
+  Object.freeze(stats.disclosures);
+  return Object.freeze(stats);
 }
 
 /** The GPU-facing subset of {@link RenderStats}, probed once from a live WebGL renderer. */

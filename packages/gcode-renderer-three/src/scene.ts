@@ -71,7 +71,7 @@ import {
 } from './tubes.js';
 import { checkFov, type PixelRatioOption, type RenderTargetCanvas, type GLRendererLike } from './stage.js';
 import type { QualityPolicy } from './capability.js';
-import { probeGpuInfo, type GpuInfo, type RenderStats } from './render-stats.js';
+import { freezeRenderStats, probeGpuInfo, type GpuInfo, type RenderStats } from './render-stats.js';
 import { GeometryWorkerPool, resolvePoolSize, type GeometryWorkerLike } from './geometry-pool.js';
 import type { GeometryBuildRequest, GeometryBuildResponse } from './geometry-worker-core.js';
 import { estimateTubeBuildMs, POOL_ENGAGE_MS, SINGLE_REVEAL_MS } from './render-cost.js';
@@ -1953,7 +1953,7 @@ export class ToolpathRenderer {
       if (typeof idxBytes === 'number') geometryBytes += idxBytes;
     }
     const isTubes = this.active === 'tubes';
-    return {
+    return freezeRenderStats({
       backend: '3d-webgl',
       webglVersion: gpu.webglVersion,
       capability: gpu.capability,
@@ -1977,7 +1977,7 @@ export class ToolpathRenderer {
       geometryBuildMs: this.buildStartMs === null ? null : performance.now() - this.buildStartMs,
       firstRenderMs: this.firstRenderMs,
       totalReadyMs: null
-    };
+    });
   }
 
   /**
