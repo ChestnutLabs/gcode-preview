@@ -7,6 +7,19 @@ describe('classifyError (#611)', () => {
     expect(classifyError(err)).toEqual({ code: 'E_CONTAINER_CRC', category: 'damaged', inputRefusal: true });
   });
 
+  it('the renderStill encode codes are faults, never an input refusal (#612b)', () => {
+    expect(classifyError('E_ENCODE_UNSUPPORTED')).toEqual({
+      code: 'E_ENCODE_UNSUPPORTED',
+      category: 'fault',
+      inputRefusal: false
+    });
+    expect(classifyError('E_ENCODE_FAILED')).toEqual({
+      code: 'E_ENCODE_FAILED',
+      category: 'fault',
+      inputRefusal: false
+    });
+  });
+
   it('accepts a bare code string and a plain { code } record (a PreviewError or stopReason)', () => {
     expect(classifyError('E_MODEL_EMPTY')).toEqual({ code: 'E_MODEL_EMPTY', category: 'empty', inputRefusal: true });
     expect(classifyError({ code: 'E_BGCODE_VERSION', message: 'm' })).toEqual({
@@ -117,7 +130,7 @@ describe('classifyError (#611)', () => {
       E_CONTROL_REJECTED: 'fault',
       E_DISPOSED: 'fault',
       E_ENCODE_FAILED: 'fault',
-      E_ENCODE_UNSUPPORTED: 'unsupported',
+      E_ENCODE_UNSUPPORTED: 'fault',
       E_FRAME_CONTENT_UNAVAILABLE: 'fault',
       E_GEOMETRY_BUILD: 'fault',
       E_INTERNAL: 'fault',
