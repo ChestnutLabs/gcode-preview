@@ -142,8 +142,9 @@ export type RendererEvent =
     }
   | { type: 'qualityFallback'; from: QualityMode; to: QualityMode; reason: string }
   | { type: 'previewAppend'; cumulativeSegments: number; decimationApplied: number }
-  /** A fresh render-diagnostics snapshot settled (DD-027) — fires at build-complete. `parseMs`/
-   *  `totalReadyMs` are null here; core fills them when it re-emits. */
+  /** A fresh render-diagnostics snapshot settled (DD-027) — fires at build-complete. The snapshot is frozen and
+   *  is the same object `getRenderStats()` returns; `parseMs`/`totalReadyMs` are null (core passes it through
+   *  unchanged and does not fill them). */
   | { type: 'renderStats'; stats: RenderStats }
   | { type: 'contextlost' }
   | { type: 'restored' }
@@ -1911,7 +1912,8 @@ export class ToolpathRenderer {
 
   /**
    * The latest render-diagnostics snapshot (DD-027), or `null` before the first build. `parseMs` and
-   * `totalReadyMs` are `null` on this renderer-produced snapshot — core fills them when it re-emits.
+   * `totalReadyMs` are `null` on this renderer-produced snapshot, and stay `null`: the snapshot is frozen and
+   * core passes it through unchanged.
    */
   getRenderStats(): RenderStats | null {
     return this.lastRenderStats;
