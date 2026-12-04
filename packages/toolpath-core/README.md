@@ -21,6 +21,9 @@ it. See [`docs/design/DD-001`](https://github.com/ChestnutLabs/gcode-preview/blo
 - `builder.ts` — `ToolpathIRBuilder` (accumulate segments → canonical typed-array IR).
 - `source-index.ts` — `buildSourceIndex` / `segmentAtByte` (byte offset → segment; live-progress input).
 - `bounds.ts` — productive-move (extrude or cut) and travel-inclusive bounds.
+- `errors.ts` — the stable error-code contract: `classifyError`, `ERROR_CODES`, `ERROR_CODE_CATEGORY` and
+  `DisclosureRecord` (also re-exported by `@chestnutlabs/gcode-preview-core`). See
+  [Error codes you can handle](https://github.com/ChestnutLabs/gcode-preview/blob/dev/docs/manual/adapters.md#error-codes-you-can-handle).
 
 ```bash
 npm run build      -w @chestnutlabs/toolpath-core   # tsc -> dist

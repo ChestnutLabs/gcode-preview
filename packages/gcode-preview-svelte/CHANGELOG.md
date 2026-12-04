@@ -1,5 +1,29 @@
 # @chestnutlabs/gcode-preview-svelte
 
+## 0.25.0
+
+### Minor Changes
+
+- [#617](https://github.com/ChestnutLabs/gcode-preview/pull/617) [`550aa30`](https://github.com/ChestnutLabs/gcode-preview/commit/550aa307677d29ed348241af764e3d5511661590) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Errors now carry stable codes everywhere, a new `classifyError()` sorts them, and disclosures come as records too ([#611](https://github.com/ChestnutLabs/gcode-preview/issues/611)).
+  - **`classifyError(error)`** (from `@chestnutlabs/gcode-preview-core` or `@chestnutlabs/toolpath-core`) takes a thrown error, `state.error`, a parse `stopReason` or a bare code, and returns `{ code, category, inputRefusal }`. The categories are `empty`, `damaged`, `unsupported`, `encrypted`, `too-large`, `memory-budget`, `cancelled` and `fault`. It goes by the `code` only, and an unknown code is a `fault`. `ERROR_CODES` and `ERROR_CODE_CATEGORY` list every code. Codes and categories may grow in a minor release, so keep a default branch.
+  - **A limit that keeps a partial toolpath is not a refusal.** `E_LIMIT_BUFFER_BYTES` and `E_LIMIT_SEGMENTS` classify with `inputRefusal: false`.
+  - **Disclosure records.** `state.disclosures` holds the disclosure as `{ code, params }` records (`decimated`, `non-finite-skipped`), next to the unchanged `state.disclosure` text. Every adapter delivers them: React `onDisclosure(text, records)`, Vue `@disclosure` (text, records), the Web Component's `disclosure` event `detail.records`, and Svelte's new `disclosures` event. `getRenderStats()` adds `disclosureRecords` (`pool-serial-tubes`, `tubes-lines`) next to `disclosures`.
+
+  Behaviour changes:
+  - `BudgetExceededError` now has `code: 'E_LIMIT_BUFFER_BYTES'`.
+  - An `E_WORKER_CRASHED` message now reads what the browser reported, or `worker crashed: the browser gave no detail`, instead of `worker crashed: [object Event]`. The browser's event is on `error.cause`.
+
+### Patch Changes
+
+- [#620](https://github.com/ChestnutLabs/gcode-preview/pull/620) [`db85c64`](https://github.com/ChestnutLabs/gcode-preview/commit/db85c64930ca0aac6d5fcda7d02e2e4c5a62c455) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Clearing `colorMode` or `theme` to `null` (and `buildVolume` in React and Svelte, `view` in React) no longer passes `null` to the toolpath controls, whose setters do not accept it; the cleared value is ignored, as an unset one already was, and a real value applies as before. React's `buildVolume={null}` used to throw `Cannot use 'in' operator` at mount and on clear, and `view={null}` threw a `RangeError` from the effect. A `null` `colorMode` at mount (React, Svelte) or set on `<gcode-preview>` before it connects no longer throws 'Cannot read properties of null'; it means the default.
+
+- Updated dependencies [[`550aa30`](https://github.com/ChestnutLabs/gcode-preview/commit/550aa307677d29ed348241af764e3d5511661590), [`4d37541`](https://github.com/ChestnutLabs/gcode-preview/commit/4d37541f51faea81685ca7332192a4c0aa023232), [`8dfef50`](https://github.com/ChestnutLabs/gcode-preview/commit/8dfef50a02eeb97dae107aa024aff827d146ba6a), [`7cc3834`](https://github.com/ChestnutLabs/gcode-preview/commit/7cc38349bda15d0ed0dfe187f075cc6a0feac97e), [`a78b8a4`](https://github.com/ChestnutLabs/gcode-preview/commit/a78b8a481f686539664887efabebb3c50f0df7b0), [`aabeb4b`](https://github.com/ChestnutLabs/gcode-preview/commit/aabeb4b5f0470023111e461d2047e0ae3960d202), [`c8614dd`](https://github.com/ChestnutLabs/gcode-preview/commit/c8614dd36be9c028471f343296b74a5b59b5b06c), [`d11bf2b`](https://github.com/ChestnutLabs/gcode-preview/commit/d11bf2baa94acf664d5b88371ad1fb0f7c871f24)]:
+  - @chestnutlabs/toolpath-core@0.25.0
+  - @chestnutlabs/gcode-parser@0.25.0
+  - @chestnutlabs/gcode-renderer-three@0.25.0
+  - @chestnutlabs/gcode-preview-core@0.25.0
+  - @chestnutlabs/gcode-model-renderer@0.25.0
+
 ## 0.24.0
 
 ### Minor Changes

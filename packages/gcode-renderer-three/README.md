@@ -146,8 +146,11 @@ import { createInlineGeometryWorker } from '@chestnutlabs/gcode-renderer-three/i
 
 new ToolpathRenderer({ createGeometryWorker: createInlineGeometryWorker /* … */ });
 // renderStill({ createGeometryWorker: createInlineGeometryWorker, … })
-// a controller: rendererOptions: { createGeometryWorker: createInlineGeometryWorker }
 ```
+
+> In this release the interactive viewer (`createGcodePreview` and the Vue, React, Svelte and Web Component
+> adapters) always uses the default worker factory and does not take `createGeometryWorker`. On esbuild or plain
+> Rollup it builds the tubes on the main thread, with the same output and a `pool→serial-tubes` disclosure.
 
 The worker is a `blob:` URL, so a page with a Content-Security-Policy needs `worker-src blob:` (or `blob:` in the
 `child-src` / `script-src` fallback). If the browser blocks it, `createInlineGeometryWorker` may throw `WorkerUnavailableError`

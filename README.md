@@ -160,7 +160,8 @@ The same 3DBenchy from three preset angles — one click each:
 ![An Easel CNC carve toolpath colored by move kind: cut moves in pink, rapid moves in blue](docs/media/cnc-cut-vs-rapid.png)
 
 Non-extrusion toolpaths classify tool-engaged moves as `Cut`, expose a modal tool-power channel
-(laser power / spindle RPM), and expand canned drilling cycles (`G81` / `G82` / `G83`). Coloring by
+(laser power / spindle RPM), and expand canned drilling cycles (`G81` / `G82` / `G83`). Pen plotters draw
+their strokes as cuts once you say which servo angle or Z height means "pen down" (`parseOptions.pen`). Coloring by
 **cut-vs-rapid** or **tool power** makes the difference visible. This support is **honesty-tiered**:
 a controller's semantic claims are reported `inferred` until confirmed on real hardware, then `known`
 — today **GRBL/LightBurn laser is hardware-validated**; GRBL-mill and LinuxCNC are experimental.
@@ -211,7 +212,8 @@ source-model `<ModelViewer>` from the package's **`/model`** subpath (the Prepar
   input, progressive previews for large files, resource limits, and cancellation.
 - **Parallel geometry build** — a geometry worker pool builds extrusion tubes off the main thread
   (byte-identical to serial), bounded by a memory budget and degrading gracefully (pool → serial →
-  lines) with every step disclosed. Big plates stay responsive.
+  lines) with every step disclosed. Big plates stay responsive. On esbuild or plain Rollup, `renderStill`
+  takes `createInlineGeometryWorker` (`@chestnutlabs/gcode-renderer-three/inline-worker`) to keep it parallel.
 - **Preparation is staged, the reveal is clean** — a `stage` event walks
   `parsing → classifying → building-geometry → preparing-gpu → ready` with a real build percentage,
   and `progressivePreview: 'hold'` suppresses the half-built scene so the model appears in one clean
@@ -222,10 +224,12 @@ source-model `<ModelViewer>` from the package's **`/model`** subpath (the Prepar
   "what am I running on / why is this slow" panel, never fabricated.
 - **Batteries-included worker** — the adapters wire up a worker with every dialect and `.gcode.3mf`
   support via the bundler-native `new Worker(new URL(...))` pattern (Vite works out of the box); a
-  `createWorker` hook is the escape hatch for slim builds, custom dialects, or strict-CSP hosts.
+  `createWorker` hook is the escape hatch for slim builds, custom dialects, or strict-CSP hosts. With
+  no usable Worker at all (a thumbnail sidecar, tests, Node), `@chestnutlabs/gcode-parser/in-thread`
+  parses on the calling thread with the same results.
 - **Headless still render** — [`renderStill`](docs/reference/still-render.md) produces a single
   non-interactive image from an `OffscreenCanvas`, an Electron hidden window, or headless Chromium,
-  for server-side thumbnails.
+  for server-side thumbnails. Pass `encode` to get PNG or WebP bytes back.
 
 ## Two views, two jobs: toolpath vs. model
 
@@ -479,7 +483,7 @@ row inspects the *toolpath*, the bottom row presents the *source model* (see
 
 Design rationale, boundaries, and the accepted architecture live in
 [`docs/design/`](docs/design/README.md); the [docs index](docs/README.md) maps the whole set. Fourteen
-packages publish to npm in lockstep (currently **v0.24.0**) with npm provenance.
+packages publish to npm in lockstep (currently **v0.25.0**) with npm provenance.
 
 ## Development
 

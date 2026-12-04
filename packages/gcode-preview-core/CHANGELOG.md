@@ -1,5 +1,44 @@
 # @chestnutlabs/gcode-preview-core
 
+## 0.25.0
+
+### Minor Changes
+
+- [#617](https://github.com/ChestnutLabs/gcode-preview/pull/617) [`550aa30`](https://github.com/ChestnutLabs/gcode-preview/commit/550aa307677d29ed348241af764e3d5511661590) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Errors now carry stable codes everywhere, a new `classifyError()` sorts them, and disclosures come as records too ([#611](https://github.com/ChestnutLabs/gcode-preview/issues/611)).
+  - **`classifyError(error)`** (from `@chestnutlabs/gcode-preview-core` or `@chestnutlabs/toolpath-core`) takes a thrown error, `state.error`, a parse `stopReason` or a bare code, and returns `{ code, category, inputRefusal }`. The categories are `empty`, `damaged`, `unsupported`, `encrypted`, `too-large`, `memory-budget`, `cancelled` and `fault`. It goes by the `code` only, and an unknown code is a `fault`. `ERROR_CODES` and `ERROR_CODE_CATEGORY` list every code. Codes and categories may grow in a minor release, so keep a default branch.
+  - **A limit that keeps a partial toolpath is not a refusal.** `E_LIMIT_BUFFER_BYTES` and `E_LIMIT_SEGMENTS` classify with `inputRefusal: false`.
+  - **Disclosure records.** `state.disclosures` holds the disclosure as `{ code, params }` records (`decimated`, `non-finite-skipped`), next to the unchanged `state.disclosure` text. Every adapter delivers them: React `onDisclosure(text, records)`, Vue `@disclosure` (text, records), the Web Component's `disclosure` event `detail.records`, and Svelte's new `disclosures` event. `getRenderStats()` adds `disclosureRecords` (`pool-serial-tubes`, `tubes-lines`) next to `disclosures`.
+
+  Behaviour changes:
+  - `BudgetExceededError` now has `code: 'E_LIMIT_BUFFER_BYTES'`.
+  - An `E_WORKER_CRASHED` message now reads what the browser reported, or `worker crashed: the browser gave no detail`, instead of `worker crashed: [object Event]`. The browser's event is on `error.cause`.
+
+- [#629](https://github.com/ChestnutLabs/gcode-preview/pull/629) [`aabeb4b`](https://github.com/ChestnutLabs/gcode-preview/commit/aabeb4b5f0470023111e461d2047e0ae3960d202) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - `renderStill` can return the still as image bytes: pass `encode: { type: 'image/png' }` (the default type) or `encode: { type: 'image/webp', quality: 0.8 }` and read `result.image.bytes` and `result.image.type`.
+  - Without `encode`, the result has no `image` and works exactly as before.
+  - A browser that cannot produce the requested type rejects with `RenderStillError` code `E_ENCODE_UNSUPPORTED`; it never hands back a different format. A null blob or an encoder that throws rejects with `E_ENCODE_FAILED`.
+  - A `type` other than `image/png` or `image/webp`, a `quality` outside [0, 1] or NaN, and a `quality` given with png reject with `RangeError` before any parse or GL work. `quality: null` counts as not given.
+
+- [#618](https://github.com/ChestnutLabs/gcode-preview/pull/618) [`d11bf2b`](https://github.com/ChestnutLabs/gcode-preview/commit/d11bf2baa94acf664d5b88371ad1fb0f7c871f24) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - The Studio look is now versioned, and `studioTheme(mode)` returns the new **studio@2**: a darker `#6f7378` plate,
+  2 mm thick (edge `#55595e`), with the grid and outline retuned to it. Black and white filament now stand out from
+  the plate about equally (3.35:1 and 3.51:1 in the validation render; studio@1 was 4.02 and 2.92). In light mode the
+  outline is drawn in `#141a22`, so the bed edge keeps 3:1.
+
+  To keep the look you have, pass `{ version: 1 }`: `studioTheme('dark', { version: 1 })` returns the v0.22.0 look
+  exactly. `STUDIO_LOOK_VERSION` (`2`) is the newest version. A `version` of `undefined` or `null` means the newest;
+  any other value that is not `1` or `2` throws `RangeError`. Unpinned `studioTheme(mode)` calls change look in this
+  release. New exports
+  `STUDIO_LOOK_VERSION`, `StudioLookVersion` and `StudioThemeOptions` come from `gcode-renderer-three` (and `/lite`),
+  `gcode-preview-core` and `gcode-model-renderer`. Every adapter takes the result through its existing `theme` input,
+  so nothing else changes.
+
+### Patch Changes
+
+- Updated dependencies [[`550aa30`](https://github.com/ChestnutLabs/gcode-preview/commit/550aa307677d29ed348241af764e3d5511661590), [`4d37541`](https://github.com/ChestnutLabs/gcode-preview/commit/4d37541f51faea81685ca7332192a4c0aa023232), [`8dfef50`](https://github.com/ChestnutLabs/gcode-preview/commit/8dfef50a02eeb97dae107aa024aff827d146ba6a), [`7cc3834`](https://github.com/ChestnutLabs/gcode-preview/commit/7cc38349bda15d0ed0dfe187f075cc6a0feac97e), [`a78b8a4`](https://github.com/ChestnutLabs/gcode-preview/commit/a78b8a481f686539664887efabebb3c50f0df7b0), [`aabeb4b`](https://github.com/ChestnutLabs/gcode-preview/commit/aabeb4b5f0470023111e461d2047e0ae3960d202), [`c8614dd`](https://github.com/ChestnutLabs/gcode-preview/commit/c8614dd36be9c028471f343296b74a5b59b5b06c), [`d11bf2b`](https://github.com/ChestnutLabs/gcode-preview/commit/d11bf2baa94acf664d5b88371ad1fb0f7c871f24)]:
+  - @chestnutlabs/toolpath-core@0.25.0
+  - @chestnutlabs/gcode-parser@0.25.0
+  - @chestnutlabs/gcode-renderer-three@0.25.0
+  - @chestnutlabs/gcode-renderer-2d@0.25.0
+
 ## 0.24.0
 
 ### Minor Changes

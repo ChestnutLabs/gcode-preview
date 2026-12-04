@@ -52,6 +52,12 @@ likewise hardened against zip-bombs and path traversal.
   Vite resolves it out of the box.
 - **Custom:** pass **`createWorker`** for a slim build, custom dialect adapters, other bundlers, or
   strict-CSP environments. Both paths are first-class.
+- **No worker at all:** `@chestnutlabs/gcode-parser/in-thread` parses on the calling thread with the same
+  batteries set, limits, warnings and error codes, for hosts with no usable module Worker (a thumbnail
+  sidecar, tests, Node). `parseInThread(bytes, options)` returns the same result as a worker parse, and
+  `createInThreadWorker` goes anywhere a worker factory is accepted. It still shares the thread, so
+  interactive pages should keep the default worker. See the
+  [parser README](https://github.com/ChestnutLabs/gcode-preview/blob/dev/packages/gcode-parser/README.md#workers).
 
 ## Parallel tube building without bundler worker support
 
@@ -73,8 +79,12 @@ build disclosures (`pool→serial-tubes`). To keep the parallel build on esbuild
 import { createInlineGeometryWorker } from '@chestnutlabs/gcode-renderer-three/inline-worker';
 
 // renderStill({ createGeometryWorker: createInlineGeometryWorker, ... })
-// a controller: rendererOptions: { createGeometryWorker: createInlineGeometryWorker }
+// new ToolpathRenderer({ createGeometryWorker: createInlineGeometryWorker, ... })
 ```
+
+> In this release the interactive viewer (`createGcodePreview` and the Vue, React, Svelte and Web Component
+> adapters) always uses the default worker factory and does not take `createGeometryWorker`. On esbuild or plain
+> Rollup it builds the tubes on the main thread, with the same output and a `pool→serial-tubes` disclosure.
 
 It carries the worker as a small string (about 3.3 KB). The worker is a `blob:` URL, so a page with a
 Content-Security-Policy needs `worker-src blob:`, or `blob:` in the `child-src` / `script-src` fallback. Without it,
