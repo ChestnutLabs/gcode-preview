@@ -45,8 +45,9 @@ export function useModelViewer(options: UseModelViewerOptions = {}): ModelViewer
   watch(canvasRef, (canvas) => controller.bindCanvas(canvas));
 
   function dispose(): void {
-    offState();
+    // Dispose first: it ends a load in flight (loading -> false) and notifies, so the mirror must still listen.
     controller.dispose();
+    offState();
   }
   if (getCurrentScope() !== undefined) onScopeDispose(dispose);
 
