@@ -339,14 +339,11 @@ describe('controller: queued ops, rebinds, mirrored state', () => {
     c.dispose();
   });
 
-  it('dispose disposes the engine and rejects queued setSource callers', async () => {
+  it('dispose disposes the engine and cancels queued setSource callers', async () => {
     const c = ctl();
-    const waiting = c.controls.setSource(flat()).then(
-      () => 'resolved',
-      (e: Error) => e.message
-    );
+    const waiting = c.controls.setSource(flat());
     c.dispose();
-    expect(await waiting).toBe('E_MODEL_PREVIEW_DISPOSED');
+    expect(await waiting).toStrictEqual({ ok: false, cancelled: true });
     const c2 = ctl();
     c2.bindCanvas(fresh());
     const v = lastViewer();
@@ -354,12 +351,12 @@ describe('controller: queued ops, rebinds, mirrored state', () => {
     expect(v.dispose).toHaveBeenCalled();
   });
 
-  it('a queued setSource rejects when the replayed load fails', async () => {
+  it('a queued setSource resolves an error when the replayed load fails', async () => {
     const bad: ModelLoader = { kind: 'bad', parse: () => Promise.reject(new Error('nope')) };
     const c = ctl({ loaders: [bad] });
     const p = c.controls.setSource(src('bad'));
     c.bindCanvas(fresh());
-    await expect(p).rejects.toThrow('nope');
+    await expect(p).resolves.toMatchObject({ ok: false, error: { code: 'E_MODEL_PARSE', message: 'nope' } });
     c.dispose();
   });
 
@@ -367,7 +364,7 @@ describe('controller: queued ops, rebinds, mirrored state', () => {
     const c = ctl();
     const p = c.controls.setSource(flat());
     c.bindCanvas(fresh());
-    await expect(p).resolves.toMatchObject({ objectCount: 1 });
+    await expect(p).resolves.toMatchObject({ ok: true, result: { objectCount: 1 } });
     c.dispose();
   });
 
@@ -387,7 +384,10 @@ describe('controller: queued ops, rebinds, mirrored state', () => {
     const bad: ModelLoader = { kind: 'bad', parse: () => Promise.reject(new Error('nope')) };
     const c = ctl({ loaders: [bad] });
     c.bindCanvas(fresh());
-    await expect(c.controls.setSource(src('bad'))).rejects.toThrow();
+    await expect(c.controls.setSource(src('bad'))).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'E_MODEL_PARSE' }
+    });
     expect(c.getState().loading).toBe(false);
     expect(c.getState().error).toEqual({ code: 'E_MODEL_PARSE', message: 'nope' });
     c.dispose();
@@ -397,7 +397,7 @@ describe('controller: queued ops, rebinds, mirrored state', () => {
     const bad: ModelLoader = { kind: 'bad', parse: () => Promise.reject(new Error('nope')) };
     const c = ctl({ loaders: [bad, ...DEFAULT_MODEL_LOADERS] });
     c.bindCanvas(fresh());
-    await expect(c.controls.setSource(src('bad'))).rejects.toThrow();
+    await expect(c.controls.setSource(src('bad'))).resolves.toMatchObject({ ok: false });
     expect(c.getState().error).not.toBeNull();
     await c.raw.viewer()!.setSource(flat());
     expect(c.getState().error).toBeNull();

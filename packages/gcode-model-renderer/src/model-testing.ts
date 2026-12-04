@@ -531,39 +531,67 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
       await a.dispose();
     });
 
-    it('overlapping setSource calls: the last one wins', async () => {
+    it('setSource resolves an outcome: a load that wins is { ok: true, result } with the model info', async () => {
       const a = await harness.create();
-      const first = a.controls.setSource(makeStlModelSource()); // one object
-      const second = a.controls.setSource(makeTwoObjectModelSource()); // two objects
-      await Promise.allSettled([first, second]);
-      await a.settle();
-      expect(a.getState().objectCount).toBe(2);
-      expect(a.getState().ready).toBe(true);
+      const out = await a.controls.setSource(makeStlModelSource());
+      expect(out.ok).toBe(true);
+      if (!out.ok) throw new Error('expected ok');
+      expect(out.result.objectCount).toBe(1);
+      expect(out.result.materials).toBe('unavailable');
       await a.dispose();
     });
 
-    it('setSource after dispose rejects E_MODEL_PREVIEW_DISPOSED (it never hangs)', async () => {
+    it('a setSource straight after create (the canvas may not be bound yet) still resolves its own outcome', async () => {
+      const a = await harness.create();
+      const out = await a.controls.setSource(makeTwoObjectModelSource()); // no settle before it
+      expect(out.ok).toBe(true);
+      if (!out.ok) throw new Error('expected ok');
+      expect(out.result.objectCount).toBe(2);
+      await a.settle();
+      expect(a.getState().objectCount).toBe(2);
+      await a.dispose();
+    });
+
+    it('a load a newer setSource replaced resolves { ok: false, cancelled: true }; the newer one wins', async () => {
+      const a = await harness.create();
+      const events: ModelViewerEvent[] = [];
+      a.onEvent((e) => events.push(e));
+      const first = a.controls.setSource(makeStlModelSource()); // one object
+      const second = a.controls.setSource(makeTwoObjectModelSource()); // two objects
+      expect(await first).toMatchObject({ ok: false, cancelled: true });
+      const won = await second;
+      expect(won.ok).toBe(true);
+      if (!won.ok) throw new Error('expected ok');
+      expect(won.result.objectCount).toBe(2);
+      await a.settle();
+      expect(a.getState().objectCount).toBe(2);
+      expect(a.getState().ready).toBe(true);
+      expect(events.filter((e) => e.type === 'error').length).toBe(0); // a cancelled load emits nothing
+      await a.dispose();
+    });
+
+    it('setSource after dispose resolves E_MODEL_PREVIEW_DISPOSED (it never hangs, never rejects)', async () => {
       const a = await harness.create();
       await a.controls.setSource(makeStlModelSource());
       await a.settle();
       await a.dispose();
       const outcome = await Promise.race([
         a.controls.setSource(makeStlModelSource()).then(
-          () => 'resolved',
-          (e: unknown) => (e as Error).message
+          (o) => o,
+          (e: unknown) => ({ rejected: (e as Error).message })
         ),
         new Promise<string>((r) => setTimeout(() => r('still pending after 1.5 s'), 1_500))
       ]);
-      expect(outcome).toBe('E_MODEL_PREVIEW_DISPOSED');
+      expect(outcome).toMatchObject({ ok: false, error: { code: 'E_MODEL_PREVIEW_DISPOSED' } });
     });
 
-    it('dispose while a setSource is in flight ends loading in the adapter state too (#607)', async () => {
+    it('dispose while a setSource is in flight resolves it cancelled and ends loading in the adapter state (#607)', async () => {
       const a = await harness.create();
       // No settle: the dispose lands while the load is still running. (Not every adapter can show `loading: true`
       // mid-flight — React's state is committed per render — so only the after-dispose state is asserted.)
-      const load = a.controls.setSource(makeStlModelSource()).catch(() => undefined);
+      const load = a.controls.setSource(makeStlModelSource());
       await a.dispose();
-      await load;
+      expect(await load).toMatchObject({ ok: false, cancelled: true });
       await a.settle();
       let loading: boolean;
       try {

@@ -397,7 +397,10 @@ describe('bind, rebind and dispose', () => {
     };
     const r = rig({ loaders: [flaky] });
     r.c.bindCanvas(sizedCanvas().canvas);
-    await expect(r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) })).rejects.toThrow();
+    await expect(r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) })).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'E_MODEL_PARSE', message: 'first parse fails' }
+    });
     expect(r.c.getState().error).not.toBeNull();
     r.c.bindCanvas(sizedCanvas().canvas); // replays the same source; this time it parses
     expect(r.c.getState().error).toBeNull();
@@ -407,7 +410,7 @@ describe('bind, rebind and dispose', () => {
     r.c.dispose();
   });
 
-  it('a setSource made before the canvas binds settles with the replayed load, and rejects if the replay fails', async () => {
+  it('a setSource made before the canvas binds settles with the replayed load, and resolves an error if the replay fails', async () => {
     const bad: ModelLoader = {
       kind: 'stl',
       parse: () => {
@@ -417,16 +420,19 @@ describe('bind, rebind and dispose', () => {
     const r = rig({ loaders: [bad] });
     const pending = r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) });
     r.c.bindCanvas(sizedCanvas().canvas);
-    await expect(pending).rejects.toThrow('boom');
+    await expect(pending).resolves.toMatchObject({ ok: false, error: { code: 'E_MODEL_PARSE', message: 'boom' } });
     r.c.dispose();
   });
 
-  it('dispose rejects a still-waiting setSource and clears queued ops', async () => {
+  it('dispose cancels a still-waiting setSource and clears queued ops', async () => {
     const r = rig();
     const pending = r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) });
     r.c.dispose();
-    await expect(pending).rejects.toThrow('E_MODEL_PREVIEW_DISPOSED');
-    await expect(r.c.controls.setSource(TRI())).rejects.toThrow('E_MODEL_PREVIEW_DISPOSED');
+    await expect(pending).resolves.toStrictEqual({ ok: false, cancelled: true });
+    await expect(r.c.controls.setSource(TRI())).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'E_MODEL_PREVIEW_DISPOSED' }
+    });
   });
 
   it('state listeners and event listeners can unsubscribe', async () => {

@@ -19,6 +19,8 @@ export type {
   ModelPreviewController,
   ModelPreviewControllerOptions,
   ModelPreviewControls,
+  ModelLoadOutcome,
+  ModelPreviewError,
   ModelPreviewState
 } from './model-preview.js';
 export { parseStl } from './stl.js';

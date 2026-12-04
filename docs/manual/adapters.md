@@ -54,6 +54,32 @@ It lives behind the `/model` subpath so toolpath-only consumers never bundle the
 event carries the honest `ModelReadyInfo` (`objectCount`, `materials` tier, `bounds`, `instancedCount`,
 `plates?`). The showcase examples put Preview and Prepare behind one toggle.
 
+### Loading a model imperatively: `setSource` resolves an outcome
+
+`controls.setSource(input)` (and the hook / handle / element method of the same name) resolves a
+`ModelLoadOutcome` and **never rejects**, the same shape the toolpath `parse()` resolves:
+
+```ts
+const out = await controls.setSource({ kind: '3mf', bytes });
+if (out.ok) show(out.result.objectCount); // out.result is the same ModelReadyInfo the `ready` event carries
+else if (out.cancelled) return; // replaced by a newer setSource, or the viewer was disposed first
+else console.error(out.error.code, out.error.message); // out.error.cause is the original error, when there is one
+```
+
+- A load that wins resolves `{ ok: true, result }`.
+- A load a newer `setSource` replaced, or one still running when the viewer is disposed, resolves
+  `{ ok: false, cancelled: true }` straight away and emits no event.
+- A failed load resolves `{ ok: false, error: { code, message, cause? } }` (the `error` event and
+  `state.error` still report it, as before). `code` is the loader's own (for example `E_MODEL_EMPTY`) or
+  `E_MODEL_PARSE`.
+- `setSource` called after the viewer is disposed resolves `{ ok: false, error: { code: 'E_MODEL_PREVIEW_DISPOSED' } }`.
+  This differs from the toolpath viewer, whose after-dispose code is `E_DISPOSED`, on purpose: renaming the
+  documented model code is a separate breaking change.
+- A call made before the canvas binds settles once the canvas binds and the load runs.
+
+The declarative `source` prop / attribute needs none of this. Only code that awaits `setSource` changes:
+**`await setSource` now resolves an outcome; check `.ok`** (it used to resolve the model info and reject on failure).
+
 ## Try the examples
 
 Each adapter ships a runnable Vite example in the repository with **two tiers**, both driving the
