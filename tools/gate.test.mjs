@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { buildOrder, main, planSteps, spawnStep } from './gate.mjs';
+import { buildOrder, main, planSteps, prepareSet, readManifests, spawnStep } from './gate.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -100,12 +100,14 @@ describe('gate CLI', () => {
   it('runs every planned step in order and reports green', () => {
     const r = drive([], { env: { GATE_MAX_WORKERS: '3' } });
     expect(r.status).toBe(0);
-    expect(r.calls).toHaveLength(21);
-    expect(r.calls[0]).toBe('npm run build');
+    expect(r.calls).toHaveLength(23);
+    expect(r.calls[0]).toBe('node tools/clean-dists.mjs');
     expect(r.calls[1]).toBe('npm run build -w @chestnutlabs/toolpath-core');
+    expect(r.calls[2]).toBe('npm run build');
+    expect(r.calls[7]).toBe('npm run build -w @chestnutlabs/toolpath-core');
     expect(r.calls).toContain('npm test --workspaces --if-present -- --maxWorkers=3');
     expect(r.calls.at(-1)).toBe('npm run docs:build');
-    expect(r.out).toContain('✔ gate GREEN: 21 steps in');
+    expect(r.out).toContain('✔ gate GREEN: 23 steps in');
     expect(r.errs).toBe('');
   });
 
@@ -152,7 +154,7 @@ describe('gate CLI', () => {
         if (manifest) fs.writeFileSync(path.join(root, 'packages', dir, 'package.json'), JSON.stringify(manifest));
       };
       write('a', { name: '@chestnutlabs/a', dependencies: { '@chestnutlabs/b': '*' } });
-      write('b', { name: '@chestnutlabs/b' });
+      write('b', { name: '@chestnutlabs/b', scripts: { prepare: 'npm run build' } });
       write('other', { name: '@other/x' });
       write('unnamed', { version: '1.0.0' });
       write('empty', null);
@@ -160,7 +162,10 @@ describe('gate CLI', () => {
       const calls = [];
       const status = main([], { root, env: {}, run: (cmd) => (calls.push(cmd), 0), log: () => {}, err: () => {} });
       expect(status).toBe(0);
-      expect(calls.filter((c) => c.startsWith('npm run build -w '))).toEqual([
+      // b has a prepare script: rebuilt right after the clean, then every dist after the tests.
+      expect(calls.filter((c) => c.startsWith('npm run build -w ') || c === 'node tools/clean-dists.mjs')).toEqual([
+        'node tools/clean-dists.mjs',
+        'npm run build -w @chestnutlabs/b',
         'npm run build -w @chestnutlabs/b',
         'npm run build -w @chestnutlabs/a'
       ]);
@@ -181,15 +186,17 @@ describe('gate CLI', () => {
 describe('planSteps', () => {
   const order = ['@chestnutlabs/a', '@chestnutlabs/b'];
 
-  it('runs the default local gate fail-fast (lint and typeCheck before tests) with capped test workers', () => {
-    expect(planSteps({ order })).toEqual([
+  it('runs the default local gate fail-fast in CI dist state: clean, prepare set, checks, tests, then dists', () => {
+    expect(planSteps({ order, prepare: ['@chestnutlabs/b'] })).toEqual([
+      { name: 'clean package dists', cmd: 'node tools/clean-dists.mjs' },
+      { name: 'prepare @chestnutlabs/b', cmd: 'npm run build -w @chestnutlabs/b' },
       { name: 'build (root bundle)', cmd: 'npm run build' },
-      { name: 'build @chestnutlabs/a', cmd: 'npm run build -w @chestnutlabs/a' },
-      { name: 'build @chestnutlabs/b', cmd: 'npm run build -w @chestnutlabs/b' },
       { name: 'lint', cmd: 'npm run lint' },
       { name: 'typeCheck', cmd: 'npm run typeCheck' },
       { name: 'test (root)', cmd: 'npx vitest run --maxWorkers=8' },
       { name: 'test:packages', cmd: 'npm test --workspaces --if-present -- --maxWorkers=8' },
+      { name: 'build @chestnutlabs/a', cmd: 'npm run build -w @chestnutlabs/a' },
+      { name: 'build @chestnutlabs/b', cmd: 'npm run build -w @chestnutlabs/b' },
       { name: 'docs:links', cmd: 'npm run docs:links' },
       { name: 'docs:build', cmd: 'npm run docs:build' }
     ]);
@@ -201,12 +208,13 @@ describe('planSteps', () => {
       'install',
       'pack:license-check',
       'check:no-runtime-deps',
+      'clean package dists',
       'build (root bundle)',
-      'build @chestnutlabs/a',
       'lint',
       'typeCheck',
       'test (root)',
       'test:packages',
+      'build @chestnutlabs/a',
       'license:check',
       'docs:links',
       'test:consumer-vue',
@@ -239,6 +247,62 @@ describe('planSteps', () => {
     expect(steps.find((s) => s.name === 'test:packages').cmd).toBe(
       'npm test --workspaces --if-present -- --maxWorkers=3'
     );
+  });
+});
+
+describe('prepareSet', () => {
+  it('keeps the packages with a prepare script, in the given order', () => {
+    const manifests = {
+      '@chestnutlabs/a': { scripts: { prepare: 'npm run build', build: 'tsc' } },
+      '@chestnutlabs/b': { scripts: { build: 'tsc' } },
+      '@chestnutlabs/c': {},
+      '@chestnutlabs/d': { scripts: { prepare: 'x' } }
+    };
+    const order = ['@chestnutlabs/d', '@chestnutlabs/c', '@chestnutlabs/b', '@chestnutlabs/a'];
+    expect(prepareSet(manifests, order)).toEqual(['@chestnutlabs/d', '@chestnutlabs/a']);
+    expect(prepareSet(manifests)).toEqual(['@chestnutlabs/a', '@chestnutlabs/d']);
+  });
+
+  it('is exactly toolpath-core in the real workspace (what npm ci builds in CI)', () => {
+    expect(prepareSet(readManifests(repoRoot))).toEqual(['@chestnutlabs/toolpath-core']);
+  });
+});
+
+// Drift guard: the gate --ci must cover every `npm run X` of CI's required `build` job, and keep the tests
+// in CI's dist state (clean before the tests, no package dist built before test:packages).
+describe('gate --ci vs the run-tests.yml build job', () => {
+  const yml = fs.readFileSync(path.join(repoRoot, '.github/workflows/run-tests.yml'), 'utf8').replace(/\r\n/g, '\n');
+  const job = yml.match(/\n {2}build:\n([\s\S]*?)(?=\n {2}[\w-]+:\n)/);
+  const ciScripts = job ? [...job[1].matchAll(/^\s*- run: npm run (\S+)\s*$/gm)].map((m) => m[1]) : [];
+  const manifests = readManifests(repoRoot);
+  const order = buildOrder(manifests);
+  const steps = planSteps({ order, prepare: prepareSet(manifests, order), ci: true });
+  const names = steps.map((s) => s.name);
+  // The two test scripts run as direct commands, so the worker cap reaches vitest.
+  const alias = { test: 'test (root)', 'test:packages': 'test:packages' };
+
+  it('reads the build job and only it', () => {
+    expect(ciScripts).toContain('build');
+    expect(ciScripts).toContain('test');
+    expect(ciScripts).toContain('test:packages');
+    expect(ciScripts).toContain('bundle:check');
+    expect(ciScripts).toHaveLength(12);
+  });
+
+  it('runs every npm script of the CI build job', () => {
+    const missing = ciScripts.filter((x) => !steps.some((s) => s.cmd === `npm run ${x}` || s.name === alias[x]));
+    expect(missing).toEqual([]);
+  });
+
+  it('cleans the dists before the root tests and builds no package dist before test:packages', () => {
+    const clean = names.indexOf('clean package dists');
+    const testRoot = names.indexOf('test (root)');
+    const testPackages = names.indexOf('test:packages');
+    expect(clean).toBeGreaterThan(-1);
+    expect(clean).toBeLessThan(testRoot);
+    expect(testRoot).toBeLessThan(testPackages);
+    expect(names.slice(0, testPackages).filter((n) => n.startsWith('build @'))).toEqual([]);
+    expect(names.slice(testPackages).filter((n) => n.startsWith('build @'))).toHaveLength(14);
   });
 });
 
