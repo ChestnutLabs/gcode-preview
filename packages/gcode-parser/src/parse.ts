@@ -603,11 +603,13 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
   let penConflict = false;
   let penConflictSegments = 0;
   let penConflictByte: number | undefined;
-  const turnZRuleOff = (srcByte: number): void => {
+  let penConflictSpindle = false; // the code that gave the file away was M3/M4 (a spindle or laser), not an FDM code
+  const turnZRuleOff = (srcByte: number, spindle = false): void => {
     if (!zRuleOff && zStrokeSegments > 0) {
       penConflict = true;
       penConflictSegments = zStrokeSegments;
       penConflictByte = srcByte;
+      penConflictSpindle = spindle;
     }
     zRuleOff = true;
   };
@@ -784,6 +786,7 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
         // honest "no cutting power here", not a fabricated 0. Only built when requested (DD-012 D3).
         modal: wantToolPower ? { toolPower: toolEngaged ? modalS : NaN } : undefined
       });
+      if (zStrokeFired) zStrokeSegments++; // only segments actually stored count as strokes (#619)
     } catch (err) {
       if (err instanceof BudgetExceededError) {
         stopReason = { code: 'E_LIMIT_BUFFER_BYTES', message: err.message, srcByte: currentSrcByte };
@@ -879,18 +882,18 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
     t === 'extrusion' ? MoveKind.Extrude : t === 'cut' ? MoveKind.Cut : MoveKind.Travel;
 
   const g0 = (p: Record<string, number>, rapid: boolean): boolean => {
-    const before = writer.count;
-    zStrokeFired = false;
     const ok = g0Move(p, rapid);
-    if (zStrokeFired) zStrokeSegments += writer.count - before;
+    zStrokeFired = false; // the flag is true only while a Z-rule stroke is being emitted
     return ok;
   };
   const g0Move = (p: Record<string, number>, rapid: boolean): boolean => {
     const { x, y, z, e, f } = p;
-    if (e !== undefined) turnZRuleOff(currentSrcByte); // #579: a file that carries E is not a pen plotter for the Z rule
     // Classify on the true per-move delta, not the raw E word (DD-010 D1). For the M83/relative
     // corpus the delta equals the word, so output is byte-identical to the pre-E10 engine.
     const eDelta = resolveEDelta(e);
+    // #579: E that actually moves the filament is not a pen plotter for the Z rule. A no-op `E0` (gcodeplot's
+    // header writes `G01 E0; no extrusion`) says nothing, and a move that names E is still never a stroke.
+    if (eDelta !== 0) turnZRuleOff(currentSrcByte);
     if (x === undefined && y === undefined && z === undefined) {
       if (eDelta > 0) stats.retractions++;
       else if (eDelta < 0) stats.deretractions++;
@@ -917,7 +920,7 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
     const pathType =
       eDelta > 0
         ? 'extrusion'
-        : !rapid && (toolEngaged || penDownServo || zPenDown(sz, nextAxis(sz, z, offZ())))
+        : !rapid && (toolEngaged || penDownServo || (e === undefined && zPenDown(sz, nextAxis(sz, z, offZ()))))
           ? 'cut'
           : 'travel';
     if (z !== undefined) zWordSeen = true;
@@ -939,10 +942,8 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
   };
 
   const g2 = (p: Record<string, number>, cw: boolean): boolean => {
-    const before = writer.count;
-    zStrokeFired = false;
     const ok = g2Move(p, cw);
-    if (zStrokeFired) zStrokeSegments += writer.count - before;
+    zStrokeFired = false;
     return ok;
   };
   const g2Move = (p: Record<string, number>, cw: boolean): boolean => {
@@ -953,11 +954,11 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
     const eDelta = resolveEDelta(e);
     // Same rule as a linear move (g0): only a POSITIVE delta extrudes. A negative one (a retract during
     // the arc) is not an extrusion, so it is a Cut with the tool engaged and a Travel otherwise (#507).
-    if (e !== undefined) turnZRuleOff(currentSrcByte); // #579, as in g0
+    if (eDelta !== 0) turnZRuleOff(currentSrcByte); // #579, as in g0
     const pathType =
       eDelta > 0
         ? 'extrusion'
-        : toolEngaged || penDownServo || zPenDown(sz, nextAxis(sz, p.z, offZ()))
+        : toolEngaged || penDownServo || (e === undefined && zPenDown(sz, nextAxis(sz, p.z, offZ())))
           ? 'cut'
           : 'travel';
     if (p.z !== undefined) zWordSeen = true;
@@ -1500,7 +1501,7 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
           case 'm4':
             toolEngaged = true;
             toolStateSeen = true;
-            turnZRuleOff(offset); // #579: a spindle/laser file is not a Z-pen plotter
+            turnZRuleOff(offset, true); // #579: a spindle/laser file is not a Z-pen plotter
             break;
           case 'm5':
             toolEngaged = false;
@@ -1774,7 +1775,7 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
     if (penConflict) {
       warn(
         'pen-state-conflict',
-        `${penConflictSegments} segment(s) were drawn as pen strokes before the file showed FDM or spindle codes (at byte ${penConflictByte}); this is probably not a pen plotter, so penState is inferred and those strokes do not make cutMoves known.`,
+        `${penConflictSegments} segment(s) were drawn as pen strokes before ${penConflictSpindle ? 'the file engaged a spindle or laser (M3/M4)' : 'the file showed FDM codes'} (at byte ${penConflictByte}); ${penConflictSpindle ? 'this may be a router or laser job rather than a pen plotter' : 'this is probably not a pen plotter'}, so penState is inferred and those strokes do not make cutMoves known.`,
         penConflictByte
       );
       const w = warnings.get('pen-state-conflict');
@@ -1786,7 +1787,7 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
         'pen-state-no-match',
         pen.kind === 'servo'
           ? 'pen.servo is set but the file has no matching M280 (check pin and that M280 carries an S angle).'
-          : 'pen.z is set but no feed move stayed at or below downAtOrBelow (the Z rule is off once the file shows E or M3/M4).',
+          : 'pen.z is set but no feed move stayed at or below downAtOrBelow (the Z rule is off once the file shows E motion, M3/M4, or FDM start codes: M82/M83, G92 with E, M104/M109/M140/M190).',
         undefined,
         'info'
       );

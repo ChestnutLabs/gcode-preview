@@ -161,8 +161,8 @@ The angles and the threshold are machine-specific and there is no standard, so n
 that never matches gets `penState: 'unavailable'` and one `pen-state-no-match` info warning. `penState` is
 `known` only when the option is set and the file moves the pen; with no option the key is absent, so a
 default parse is unchanged. An `M280` for another `pin`, or one with no `S`, is not the pen and stays an
-`unsupported-command`. The Z rule is off from the first `E` word, `M3`/`M4`, `M82`/`M83`, `G92` with an `E` word, or
-`M104`/`M109`/`M140`/`M190` onward, and it never applies to a move that carries `E`: a first-layer
+`unsupported-command`. The Z rule is off from the first `E` that changes the extruder (a no-op `E0`, as in the gcodeplot header, does not count), `M3`/`M4`, `M82`/`M83`, `G92` with an `E` word, or
+`M104`/`M109`/`M140`/`M190` onward, and it never applies to a move that names `E`: a first-layer
 travel or a CNC plunge is not a pen. Slicers emit those codes in the start sequence and plotters never
 do. The check runs as the file streams, so a Z-pen file that draws first and extrudes later keeps the
 early strokes as `Cut` (a partial preview has already shown them) and reads nothing after the first

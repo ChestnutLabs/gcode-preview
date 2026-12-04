@@ -337,6 +337,44 @@ describe('a Z stroke counted before the file shows FDM or spindle codes: penStat
     expect(w[0].srcByte).toBe(20);
   });
 
+  it('a non-stroke move after a stroke is not counted: stroke, lift, travel, then M104 reports exactly 1', () => {
+    const ir = parse('G0 Z0\nG1 X10 F600\nG0 Z5\nG0 X20\nM104 S0\n', { z: { downAtOrBelow: 0 } });
+    const w = conflicts(ir);
+    expect(w).toHaveLength(1);
+    expect(w[0].count).toBe(1);
+    expect(w[0].message).toContain('1 segment(s) were drawn as pen strokes before the file showed FDM codes');
+    expect(w[0].message).toContain('this is probably not a pen plotter');
+  });
+
+  it('an arc stroke, then non-stroke moves, then M104: only the arc segments are counted', () => {
+    const ir = parse('G0 Z0\nG2 X10 Y0 I5 J0 F600\nG0 Z5\nG0 X20\nM104 S0\n', { z: { downAtOrBelow: 0 } });
+    const arcSegments = kinds(ir).filter((k) => k === 160).length;
+    expect(arcSegments).toBeGreaterThan(10);
+    const w = conflicts(ir);
+    expect(w).toHaveLength(1);
+    expect(w[0].count).toBe(arcSegments);
+  });
+
+  it('a retracting arc (E below 0) is real E motion and turns the Z rule off', () => {
+    const ks = kinds(parse('G0 Z0\nG2 X10 Y0 I5 J0 E-1 F600\nG1 X20\n', { z: { downAtOrBelow: 0 } }));
+    expect(ks[ks.length - 1]).toBe(2);
+  });
+
+  it('when M3/M4 is the trigger the warning names the spindle, not an FDM printer', () => {
+    const ir = parse('G1 Z0.2\nG1 X5 F1000\nM3 S1\nG1 X10\n', Z02);
+    const w = conflicts(ir);
+    expect(w).toHaveLength(1);
+    expect(w[0].message).toContain('before the file engaged a spindle or laser (M3/M4) (at byte 20)');
+    expect(w[0].message).toContain('may be a router or laser job rather than a pen plotter');
+    expect(w[0].message).not.toContain('FDM');
+  });
+
+  it('the no-match hint lists the FDM start codes', () => {
+    const ir = parse('G1 Z5\nG1 X5 F1000\n', Z02);
+    const h = ir.header.warnings.find((x) => x.code === 'pen-state-no-match');
+    expect(h?.message).toContain('M82/M83, G92 with E, M104/M109/M140/M190');
+  });
+
   it('counts every arc segment, and later FDM codes do not repeat the warning', () => {
     const ir = parse('G1 Z0.2\nG1 X5 F1000\nG1 X10\nG2 X20 Y0 I5 J0\nM3 S1\nG1 X30\nM104 S200\nG92 E0\n', Z02);
     const w = conflicts(ir);
@@ -376,13 +414,49 @@ describe('Z rule gating: off once E or M3/M4 has been seen, never on a move that
     expect(kinds(parse(prog))).toEqual([2, 2, 1, 2, 2]);
   });
 
-  it('a move that carries E is never pen-down, even a zero or negative E delta', () => {
-    expect(kinds(parse('G0 Z0\nG1 X10 E0 F600\nG1 X20\n', Z0))).toEqual([2, 2, 2]);
+  it('a move that names E is never pen-down; only a real E change turns the rule off', () => {
+    // E0 moves no filament: that move is not a stroke, but the next plain move still is.
+    expect(kinds(parse('G0 Z0\nG1 X10 E0 F600\nG1 X20\n', Z0))).toEqual([2, 2, 128]);
+    // A retract is real E motion: the rule is off from there.
     expect(kinds(parse('G0 Z0\nG1 X10 E-1 F600\nG1 X20\n', Z0))).toEqual([2, 2, 2]);
   });
 
-  it('an arc that carries E turns the Z rule off', () => {
-    expect(kinds(parse('G0 Z0\nG2 X10 Y0 I5 J0 E0 F600\nG1 X20\n', Z0)).every((k) => (k & 128) === 0)).toBe(true);
+  it('an arc that names E is not a stroke, and a real E change turns the Z rule off', () => {
+    expect(kinds(parse('G0 Z0\nG2 X10 Y0 I5 J0 E1 F600\nG1 X20\n', Z0)).every((k) => (k & 128) === 0)).toBe(true);
+    const e0 = kinds(parse('G0 Z0\nG2 X10 Y0 I5 J0 E0 F600\nG1 X20\n', Z0));
+    expect(e0.slice(0, -1).every((k) => (k & 128) === 0)).toBe(true);
+    expect(e0[e0.length - 1]).toBe(128);
+  });
+
+  it('gcodeplot default header (E0 no-ops, S1 endstops, G91 park) leaves the drawing as Cut with penState known', () => {
+    // arpruss/gcodeplot default initCode, one line each, then a pen-up move, a pen-down plunge, two strokes, a lift.
+    const header = [
+      'G00 S1; endstops',
+      'G00 E0; no extrusion',
+      'G01 S1; endstops',
+      'G01 E0; no extrusion',
+      'G21; millimeters',
+      'G91 G0 F300.0 Z17.000; pen park !!Zsafe',
+      'G90; absolute',
+      'G28 X; home',
+      'G28 Y; home',
+      'G28 Z; home'
+    ];
+    const draw = [
+      'G00 F300.0 Z17.000; pen up !!Zup',
+      'G00 F2400.0 X10.000 Y10.000; move',
+      'G00 F300.0 Z14.500; pen down !!Zwork',
+      'G01 F2100.0 X20.000 Y10.000; draw',
+      'G01 F2100.0 X20.000 Y20.000; draw',
+      'G00 F300.0 Z17.000; pen up !!Zup'
+    ];
+    const prog = [...header, ...draw, ''].join('\n');
+    const ir = parse(prog, { z: { downAtOrBelow: 15 } });
+    expect(kindHistogram(ir)[128]).toBe(2);
+    expect(kindHistogram(ir)[1]).toBeUndefined();
+    expect(caps(ir).penState).toBe('known');
+    expect(caps(ir).cutMoves).toBe('known');
+    expect(ir.header.warnings.filter((w) => w.code === 'pen-state-conflict')).toHaveLength(0);
   });
 
   it('M4 and M3 turn the Z rule off from then on', () => {
