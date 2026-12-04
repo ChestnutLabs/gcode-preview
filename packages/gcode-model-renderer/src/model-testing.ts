@@ -190,6 +190,23 @@ export const REQUIRED_MODEL_NULLABLE_PROPS = [
 ] as const;
 export type ModelNullableProp = (typeof REQUIRED_MODEL_NULLABLE_PROPS)[number];
 
+/** The controller setter each nullable prop drives; "null after mount" must call none of them. */
+export const MODEL_NULLABLE_PROP_SETTERS: Readonly<Record<ModelNullableProp, string>> = {
+  view: 'setView',
+  cameraState: 'setCameraState',
+  background: 'setBackground',
+  interactionQuality: 'setInteractionQuality',
+  theme: 'setTheme',
+  cameraFov: 'setCameraFov',
+  pixelRatio: 'setPixelRatio',
+  showVolumeCage: 'setBuildVolumeCage'
+};
+
+/** Every nullable prop set to null, built from {@link REQUIRED_MODEL_NULLABLE_PROPS} so a new entry is exercised everywhere. */
+export function modelNullProps(): Record<ModelNullableProp, null> {
+  return Object.fromEntries(REQUIRED_MODEL_NULLABLE_PROPS.map((k) => [k, null])) as Record<ModelNullableProp, null>;
+}
+
 /** What the recording GL last drew, as the null-prop cases read it. */
 export interface ModelLookSnapshot {
   fov: number;
@@ -598,16 +615,7 @@ export function runModelNullPropSuite(
     // `buildVolume` and `renderScope` are the exceptions: null is meaningful and passes through.
     const mountNull = async (props: Record<string, unknown>): Promise<ModelComponentInstance> =>
       harness.mountComponent(props);
-    const NULL_PROPS: Record<ModelNullableProp, null> = {
-      view: null,
-      cameraState: null,
-      background: null,
-      interactionQuality: null,
-      theme: null,
-      cameraFov: null,
-      pixelRatio: null,
-      showVolumeCage: null
-    };
+    const NULL_PROPS = modelNullProps();
 
     it('null props at mount mean the default: no throw, source loads, lens 50, transparent, cage on', async () => {
       const a = await mountNull({

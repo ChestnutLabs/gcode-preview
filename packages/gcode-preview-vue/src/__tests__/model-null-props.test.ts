@@ -9,6 +9,9 @@ import {
   makeModelRecordingGL,
   MODEL_STUB_CONTROLS,
   makeStlModelSource,
+  MODEL_NULLABLE_PROP_SETTERS,
+  modelNullProps,
+  REQUIRED_MODEL_NULLABLE_PROPS,
   runModelNullPropSuite,
   type ModelComponentInstance
 } from '@chestnutlabs/gcode-model-renderer/testing';
@@ -85,7 +88,17 @@ describe('vue <ModelViewer> — null after mount calls nothing on the controller
     m.props.cameraState = m.comp.value!.viewer.controls.getCameraState();
     await settle();
     const calls: string[] = [];
-    for (const name of [
+    const spied: string[] = [];
+    for (const prop of REQUIRED_MODEL_NULLABLE_PROPS) {
+      const name = MODEL_NULLABLE_PROP_SETTERS[prop];
+      spied.push(name);
+      const orig = controls[name]!.bind(controls);
+      controls[name] = (...a: unknown[]) => {
+        calls.push(name);
+        return orig(...a);
+      };
+    }
+    expect(spied).toEqual([
       'setView',
       'setCameraState',
       'setBackground',
@@ -94,23 +107,8 @@ describe('vue <ModelViewer> — null after mount calls nothing on the controller
       'setCameraFov',
       'setPixelRatio',
       'setBuildVolumeCage'
-    ]) {
-      const orig = controls[name]!.bind(controls);
-      controls[name] = (...a: unknown[]) => {
-        calls.push(name);
-        return orig(...a);
-      };
-    }
-    Object.assign(m.props, {
-      view: null,
-      cameraState: null,
-      background: null,
-      interactionQuality: null,
-      theme: null,
-      cameraFov: null,
-      pixelRatio: null,
-      showVolumeCage: null
-    });
+    ]);
+    Object.assign(m.props, modelNullProps());
     await settle();
     expect(calls).toEqual([]);
     m.app.unmount();

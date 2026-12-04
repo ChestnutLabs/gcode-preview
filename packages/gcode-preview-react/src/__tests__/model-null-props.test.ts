@@ -11,6 +11,9 @@ import {
   makeModelRecordingGL,
   MODEL_STUB_CONTROLS,
   makeStlModelSource,
+  MODEL_NULLABLE_PROP_SETTERS,
+  modelNullProps,
+  REQUIRED_MODEL_NULLABLE_PROPS,
   runModelNullPropSuite,
   type ModelComponentInstance
 } from '@chestnutlabs/gcode-model-renderer/testing';
@@ -107,7 +110,17 @@ describe('react <ModelViewer> — null after mount calls nothing on the controll
     await settle();
     const controls = handle.current!.controls as unknown as Record<string, (...a: unknown[]) => unknown>;
     const calls: string[] = [];
-    for (const name of [
+    const spied: string[] = [];
+    for (const prop of REQUIRED_MODEL_NULLABLE_PROPS) {
+      const name = MODEL_NULLABLE_PROP_SETTERS[prop];
+      spied.push(name);
+      const orig = controls[name]!.bind(controls);
+      controls[name] = (...a: unknown[]) => {
+        calls.push(name);
+        return orig(...a);
+      };
+    }
+    expect(spied).toEqual([
       'setView',
       'setCameraState',
       'setBackground',
@@ -116,26 +129,9 @@ describe('react <ModelViewer> — null after mount calls nothing on the controll
       'setCameraFov',
       'setPixelRatio',
       'setBuildVolumeCage'
-    ]) {
-      const orig = controls[name]!.bind(controls);
-      controls[name] = (...a: unknown[]) => {
-        calls.push(name);
-        return orig(...a);
-      };
-    }
+    ]);
     await act(async () => {
-      root.render(
-        render({
-          view: null,
-          cameraState: null,
-          background: null,
-          interactionQuality: null,
-          theme: null,
-          cameraFov: null,
-          pixelRatio: null,
-          showVolumeCage: null
-        })
-      );
+      root.render(render(modelNullProps()));
     });
     await settle();
     expect(calls).toEqual([]);

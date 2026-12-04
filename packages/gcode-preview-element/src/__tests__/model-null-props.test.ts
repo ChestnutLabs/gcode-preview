@@ -8,6 +8,9 @@ import {
   makeModelRecordingGL,
   MODEL_STUB_CONTROLS,
   makeStlModelSource,
+  MODEL_NULLABLE_PROP_SETTERS,
+  modelNullProps,
+  REQUIRED_MODEL_NULLABLE_PROPS,
   runModelNullPropSuite,
   type ModelComponentInstance
 } from '@chestnutlabs/gcode-model-renderer/testing';
@@ -88,7 +91,17 @@ describe('<gcode-model-viewer> — null after connect calls nothing on the contr
     el.cameraState = el.controls.getCameraState();
     const controls = el.controls as unknown as Record<string, (...a: unknown[]) => unknown>;
     const calls: string[] = [];
-    for (const name of [
+    const spied: string[] = [];
+    for (const prop of REQUIRED_MODEL_NULLABLE_PROPS) {
+      const name = MODEL_NULLABLE_PROP_SETTERS[prop];
+      spied.push(name);
+      const orig = controls[name]!.bind(controls);
+      controls[name] = (...a: unknown[]) => {
+        calls.push(name);
+        return orig(...a);
+      };
+    }
+    expect(spied).toEqual([
       'setView',
       'setCameraState',
       'setBackground',
@@ -97,16 +110,8 @@ describe('<gcode-model-viewer> — null after connect calls nothing on the contr
       'setCameraFov',
       'setPixelRatio',
       'setBuildVolumeCage'
-    ]) {
-      const orig = controls[name]!.bind(controls);
-      controls[name] = (...a: unknown[]) => {
-        calls.push(name);
-        return orig(...a);
-      };
-    }
-    assign(el, { background: null, theme: null, cameraFov: null, pixelRatio: null, showVolumeCage: null });
-    el.view = null;
-    el.interactionQuality = null;
+    ]);
+    assign(el, modelNullProps());
     await settle();
     expect(calls).toEqual([]);
     expect(el.showVolumeCage).toBe(false);
