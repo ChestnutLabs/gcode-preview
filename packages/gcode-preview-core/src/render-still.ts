@@ -7,7 +7,8 @@
  * completion, frame the camera deterministically (or apply an explicit pose),
  * render exactly once, and hand back the canvas + build stats. The caller
  * extracts pixels in its own environment (`OffscreenCanvas.convertToBlob`,
- * `canvas.toDataURL`, or a WebGL `readPixels`) — this module never touches the
+ * `canvas.toDataURL`, or a WebGL `readPixels`), or passes `encode` to get PNG/WebP
+ * bytes back (#612). This module never touches the
  * filesystem, a DOM, or a worker it wasn't given.
  *
  * Supported environments (see docs/reference/still-render.md): any Chromium-class
@@ -135,11 +136,38 @@ export interface RenderStillOptions {
   /** Geometry-worker factory override (tests / exotic hosts). Defaults to the browser Web Worker when
    *  `Worker` is available and `geometryConcurrency !== 'off'`. */
   createGeometryWorker?: () => GeometryWorkerLike;
+  /**
+   * Return the still as encoded image bytes in `result.image` (PNG, or WebP with a quality). Omit (or pass `null`) and
+   * `result.image` is absent: the caller reads pixels from `canvas` as before. A browser that cannot
+   * produce the requested type rejects with `E_ENCODE_UNSUPPORTED` rather than handing back another format.
+   */
+  encode?: RenderStillEncode | null;
+}
+
+/**
+ * Ask {@link renderStill} to return encoded image bytes (#612). The canvas is encoded as drawn, so the
+ * colours are the sRGB the canvas shows.
+ */
+export interface RenderStillEncode {
+  /** Image type (default `'image/png'`). Anything else rejects with `RangeError`. */
+  type?: 'image/png' | 'image/webp';
+  /**
+   * Quality in [0, 1] for `'image/webp'`; omitted or `null` → the browser default. A value given with
+   * `'image/png'`, a NaN, or one outside [0, 1] rejects with `RangeError`.
+   */
+  quality?: number | null;
 }
 
 export interface RenderStillResult {
   /** The same canvas passed in, now holding the rendered frame. */
   canvas: RenderTargetCanvas;
+  /** The encoded image. Present only when {@link RenderStillOptions.encode} was given. */
+  image?: {
+    /** The encoded image file. */
+    bytes: Uint8Array;
+    /** The type the bytes are in; always equals the requested type (a different one is refused). */
+    type: 'image/png' | 'image/webp';
+  };
   width: number;
   height: number;
   layerCount: number;
@@ -215,6 +243,56 @@ function checkPoint(name: string, p: readonly unknown[]): void {
   }
 }
 
+/** `encode.type` is exactly png or webp; `quality` (null = absent) is in [0, 1] and only with webp. */
+function checkEncode(encode: RenderStillEncode): void {
+  const type: unknown = encode.type ?? 'image/png';
+  if (type !== 'image/png' && type !== 'image/webp') {
+    throw new RangeError(`renderStill encode.type must be 'image/png' or 'image/webp' (got ${String(type)})`);
+  }
+  const q: unknown = encode.quality ?? undefined;
+  if (q === undefined) return;
+  if (typeof q !== 'number' || !(q >= 0 && q <= 1)) {
+    throw new RangeError(`renderStill encode.quality must be a number in [0, 1] (got ${String(q)})`);
+  }
+  if (type === 'image/png') {
+    throw new RangeError('renderStill encode.quality only applies to image/webp');
+  }
+}
+
+/** Encode the drawn canvas; refuses (never substitutes) when the browser produced another type. */
+async function encodeCanvas(
+  canvas: RenderTargetCanvas,
+  encode: RenderStillEncode
+): Promise<NonNullable<RenderStillResult['image']>> {
+  const type = encode.type ?? 'image/png';
+  const quality = encode.quality ?? undefined;
+  const c = canvas as unknown as {
+    convertToBlob?: (o: { type: string; quality?: number }) => Promise<Blob>;
+    toBlob?: (cb: (b: Blob | null) => void, type: string, quality?: number) => void;
+  };
+  let blob: Blob | null;
+  try {
+    if (typeof c.convertToBlob === 'function') {
+      blob = await c.convertToBlob(quality === undefined ? { type } : { type, quality });
+    } else if (typeof c.toBlob === 'function') {
+      const toBlob = c.toBlob.bind(c);
+      blob = await new Promise<Blob | null>((resolve) => toBlob(resolve, type, quality));
+    } else {
+      throw new Error('the canvas has neither convertToBlob nor toBlob');
+    }
+    if (blob !== null && blob.type === type) {
+      return { bytes: new Uint8Array(await blob.arrayBuffer()), type };
+    }
+  } catch (err) {
+    throw new RenderStillError('E_ENCODE_FAILED', `renderStill could not encode the still: ${String(err)}`);
+  }
+  if (blob === null) throw new RenderStillError('E_ENCODE_FAILED', 'renderStill encode produced no image');
+  throw new RenderStillError(
+    'E_ENCODE_UNSUPPORTED',
+    `this browser cannot encode ${type} (it produced ${blob.type === '' ? 'an unknown type' : blob.type})`
+  );
+}
+
 /**
  * The option rules, checked before any parse or GL work so a bad still fails fast with `RangeError`
  * (never clamped): output size finite and greater than 0, pose fov in [10, 120], pose position/target finite,
@@ -236,6 +314,7 @@ function checkStillOptions(options: RenderStillOptions, width: number, height: n
     checkPoint('position', pose.position);
     checkPoint('target', pose.target);
   }
+  if (options.encode != null) checkEncode(options.encode);
   if (options.scrub !== undefined && options.scrub !== null) checkClip('scrub', options.scrub);
   if (options.layerRange !== undefined) {
     checkClip('layerRange[0]', options.layerRange[0]);
@@ -405,8 +484,12 @@ export async function renderStill(
     // branch relies on it; frame() renders too, so on that branch this is a harmless repeat.
     renderer.render();
 
+    // Encode before dispose, while the preserved drawing buffer is still the final frame.
+    const image = options.encode == null ? undefined : await encodeCanvas(canvas, options.encode);
+
     return {
       canvas,
+      ...(image === undefined ? {} : { image }),
       width,
       height,
       layerCount: renderer.layerCount,

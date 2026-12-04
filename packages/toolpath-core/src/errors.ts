@@ -106,6 +106,13 @@ export const ERROR_CODE_CATEGORY = Object.freeze({
   E_CONTAINER_OPTION: 'fault',
   E_CONTROL_REJECTED: 'fault',
   E_DISPOSED: 'fault',
+  /** `renderStill` `encode`: the encoder returned no image or threw. */
+  E_ENCODE_FAILED: 'fault',
+  /**
+   * `renderStill` `encode`: this browser cannot produce the requested image type. A fault, not an input
+   * refusal: the file is fine, the environment cannot encode it.
+   */
+  E_ENCODE_UNSUPPORTED: 'fault',
   E_FRAME_CONTENT_UNAVAILABLE: 'fault',
   E_GEOMETRY_BUILD: 'fault',
   E_INTERNAL: 'fault',
