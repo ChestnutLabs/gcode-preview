@@ -271,13 +271,93 @@ describe('Z rule gating: off at an FDM start-sequence code, before any E word (#
     expect(kinds(parse(prog('G92 X0'), Z02))).toEqual([2, 128, 128]);
   });
 
-  it('a real Prusa FDM file parsed with pen.z at its first-layer height reads the same as the default parse', () => {
+  it('a Prusa start that primes at the first-layer Z after M83 and before the first E stays Travel', () => {
+    const ir = parse('M83\nG1 Z0.2\nG1 Y-3 F1000\nG1 X60 E9\n', Z02);
+    expect(kinds(ir)).toEqual([2, 2, 1]);
+    expect(caps(ir).penState).toBe('unavailable');
+    expect(warningCodes(ir)).toContain('pen-state-no-match');
+  });
+
+  it('a real Prusa FDM file (calicat) with pen.z at its first-layer height is unchanged by the option', () => {
     const text = readFileSync(join(cncDir, '..', '..', 'gcodes', 'calicat.gcode'), 'utf8');
-    const plain = parse(text);
-    const set = parse(text, Z02);
-    expect(kinds(set)).toEqual(kinds(plain));
-    expect(kindHistogram(set)[128]).toBeUndefined();
-    expect(caps(set).penState).not.toBe('known');
+    const ir = parse(text, Z02);
+    expect(ir.segments.count).toBe(16778);
+    expect(kindHistogram(ir)).toEqual({ 1: 13167, 2: 3240, 33: 371 });
+    expect(kinds(ir)).toEqual(kinds(parse(text)));
+    expect(caps(ir).penState).toBe('unavailable');
+  });
+});
+
+describe('a Z stroke counted before the file shows FDM or spindle codes: penState is inferred, one warning (#619 R1 round 2)', () => {
+  const Z02 = { z: { downAtOrBelow: 0.2 } };
+  const conflicts = (ir: ToolpathIR) => ir.header.warnings.filter((w) => w.code === 'pen-state-conflict');
+
+  // [name, program, kinds, segments counted, byte offset of the code that switched the rule off]
+  const rows: [string, string, number[], number, number][] = [
+    [
+      'M83 then G92 E0 then an E move',
+      'G28\nG1 Z0.2\nG1 Y-3 F1000\nM83\nG92 E0\nG1 X60 E9\nG1 X70 E10\n',
+      [2, 128, 1, 1],
+      1,
+      25
+    ],
+    ['M104 after two strokes', 'G1 Z0.2\nG1 X5 F1000\nG1 X10\nM104 S200\nG1 X20\n', [2, 128, 128, 2], 2, 27],
+    ['G92 E0 after a stroke', 'G1 Z0.2\nG1 X5 F1000\nG92 E0\nG1 X20\n', [2, 128, 2], 1, 20],
+    [
+      'Klipper PRINT_START macro, then an E move',
+      'PRINT_START BED=60\nG1 Z0.2\nG1 Y-3 F1000\nG1 X60 E9\n',
+      [2, 128, 1],
+      1,
+      40
+    ]
+  ];
+
+  it.each(rows)('%s', (_name, program, expectedKinds, segments, byte) => {
+    const ir = parse(program, Z02);
+    expect(kinds(ir)).toEqual(expectedKinds);
+    expect(caps(ir).penState).toBe('inferred');
+    expect(caps(ir).cutMoves).toBe('unavailable');
+    const w = conflicts(ir);
+    expect(w).toHaveLength(1);
+    expect(w[0].severity).toBe('warn');
+    expect(w[0].count).toBe(segments);
+    expect(w[0].srcByte).toBe(byte);
+    expect(w[0].message).toContain(`${segments} segment(s) were drawn as pen strokes`);
+    expect(w[0].message).toContain(`at byte ${byte}`);
+    expect(warningCodes(ir)).not.toContain('pen-state-no-match');
+  });
+
+  it('an arc that carries E after a stroke is the conflict (byte of the arc line)', () => {
+    const ir = parse('G1 Z0.2\nG1 X5 F1000\nG2 X10 Y0 I2.5 J0 E1\n', Z02);
+    expect(kinds(ir)[1]).toBe(128);
+    expect(caps(ir).penState).toBe('inferred');
+    const w = conflicts(ir);
+    expect(w).toHaveLength(1);
+    expect(w[0].count).toBe(1);
+    expect(w[0].srcByte).toBe(20);
+  });
+
+  it('counts every arc segment, and later FDM codes do not repeat the warning', () => {
+    const ir = parse('G1 Z0.2\nG1 X5 F1000\nG1 X10\nG2 X20 Y0 I5 J0\nM3 S1\nG1 X30\nM104 S200\nG92 E0\n', Z02);
+    const w = conflicts(ir);
+    expect(w).toHaveLength(1);
+    expect(w[0].count).toBe(34);
+    expect(w[0].srcByte).toBe(43);
+    expect(caps(ir).penState).toBe('inferred');
+    // the spindle itself is a real cut signal, so cutMoves is known through M3
+    expect(caps(ir).cutMoves).toBe('known');
+  });
+
+  it('a file with no conflict keeps penState known and cutMoves known, with no conflict warning', () => {
+    const ir = parse('G1 Z0.2\nG1 X5 F1000\nG1 X10\n', Z02);
+    expect(caps(ir).penState).toBe('known');
+    expect(caps(ir).cutMoves).toBe('known');
+    expect(conflicts(ir)).toHaveLength(0);
+  });
+
+  it('a stroke-free file that shows FDM codes has no conflict (nothing was counted)', () => {
+    const ir = parse('M83\nG1 Z5\nG1 X5 F1000\nM104 S200\nG1 X20 E1\n', Z02);
+    expect(conflicts(ir)).toHaveLength(0);
   });
 });
 

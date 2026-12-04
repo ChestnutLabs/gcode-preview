@@ -165,8 +165,11 @@ default parse is unchanged. An `M280` for another `pin`, or one with no `S`, is 
 `M104`/`M109`/`M140`/`M190` onward, and it never applies to a move that carries `E`: a first-layer
 travel or a CNC plunge is not a pen. Slicers emit those codes in the start sequence and plotters never
 do. The check runs as the file streams, so a Z-pen file that draws first and extrudes later keeps the
-early strokes as `Cut` and reads nothing after the first `E`; do not set the Z option on a file like
-that. The servo option is for plotters only: Marlin's BLTouch probe is driven by `M280 P0 S10` /
+early strokes as `Cut` (a partial preview has already shown them) and reads nothing after the first
+`E`. That file gets `penState: 'inferred'`, its strokes do not make `cutMoves` known, and one
+`pen-state-conflict` warning reports how many segments were drawn as strokes and the byte of the code
+that gave the file away. Macro-only starts (Klipper `PRINT_START`) and custom start G-code can hit this;
+do not set the Z option on an FDM file. The servo option is for plotters only: Marlin's BLTouch probe is driven by `M280 P0 S10` /
 `S90`, so setting `servo` without a `pin` on an FDM file reads its travels as `Cut`. A bad option throws
 `E_PARSE_OPTION`. The option is part of `parseOptions`, which every adapter hands to the worker unchanged,
 so there is no new prop. Fixtures: `cnc-plotter-servo-pen`, `cnc-plotter-z-pen`; tests:

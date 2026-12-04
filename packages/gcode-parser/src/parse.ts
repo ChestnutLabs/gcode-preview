@@ -591,9 +591,25 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
     // The pen height is only known once a Z was commanded; the power-on Z = 0 is not a reading.
     if (zWordSeen && from <= zThreshold && to <= zThreshold) {
       penSeen = true;
+      zStrokeFired = true;
       return true;
     }
     return false;
+  };
+  // Conflict (#619): the Z rule counted pen-down strokes, then the file showed FDM / spindle codes. The strokes
+  // stay Cut (partial previews already showed them), but penState drops to 'inferred' and one warning says so.
+  let zStrokeFired = false; // the move being classified was a Z-rule stroke
+  let zStrokeSegments = 0; // segments drawn as Z-rule strokes so far
+  let penConflict = false;
+  let penConflictSegments = 0;
+  let penConflictByte: number | undefined;
+  const turnZRuleOff = (srcByte: number): void => {
+    if (!zRuleOff && zStrokeSegments > 0) {
+      penConflict = true;
+      penConflictSegments = zStrokeSegments;
+      penConflictByte = srcByte;
+    }
+    zRuleOff = true;
   };
   let modalS = NaN; // current modal spindle/laser S value (power / RPM); NaN until first seen (#189)
   let modalMotion: 'g0' | 'g1' | 'g2' | 'g3' | null = null; // last G0–G3 mode for modal-motion lines (#189)
@@ -863,8 +879,15 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
     t === 'extrusion' ? MoveKind.Extrude : t === 'cut' ? MoveKind.Cut : MoveKind.Travel;
 
   const g0 = (p: Record<string, number>, rapid: boolean): boolean => {
+    const before = writer.count;
+    zStrokeFired = false;
+    const ok = g0Move(p, rapid);
+    if (zStrokeFired) zStrokeSegments += writer.count - before;
+    return ok;
+  };
+  const g0Move = (p: Record<string, number>, rapid: boolean): boolean => {
     const { x, y, z, e, f } = p;
-    if (e !== undefined) zRuleOff = true; // #579: a file that carries E is not a pen plotter for the Z rule
+    if (e !== undefined) turnZRuleOff(currentSrcByte); // #579: a file that carries E is not a pen plotter for the Z rule
     // Classify on the true per-move delta, not the raw E word (DD-010 D1). For the M83/relative
     // corpus the delta equals the word, so output is byte-identical to the pre-E10 engine.
     const eDelta = resolveEDelta(e);
@@ -916,6 +939,13 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
   };
 
   const g2 = (p: Record<string, number>, cw: boolean): boolean => {
+    const before = writer.count;
+    zStrokeFired = false;
+    const ok = g2Move(p, cw);
+    if (zStrokeFired) zStrokeSegments += writer.count - before;
+    return ok;
+  };
+  const g2Move = (p: Record<string, number>, cw: boolean): boolean => {
     const { e, f } = p;
     let { r } = p;
     if (f !== undefined) modalFeed = f;
@@ -923,7 +953,7 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
     const eDelta = resolveEDelta(e);
     // Same rule as a linear move (g0): only a POSITIVE delta extrudes. A negative one (a retract during
     // the arc) is not an extrusion, so it is a Cut with the tool engaged and a Travel otherwise (#507).
-    if (e !== undefined) zRuleOff = true; // #579, as in g0
+    if (e !== undefined) turnZRuleOff(currentSrcByte); // #579, as in g0
     const pathType =
       eDelta > 0
         ? 'extrusion'
@@ -1341,7 +1371,7 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
           gcode === 'm190' ||
           (gcode === 'g92' && cmd.params.e !== undefined)
         ) {
-          zRuleOff = true;
+          turnZRuleOff(offset);
         }
         switch (gcode) {
           case 'g0':
@@ -1470,7 +1500,7 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
           case 'm4':
             toolEngaged = true;
             toolStateSeen = true;
-            zRuleOff = true; // #579: a spindle/laser file is not a Z-pen plotter
+            turnZRuleOff(offset); // #579: a spindle/laser file is not a Z-pen plotter
             break;
           case 'm5':
             toolEngaged = false;
@@ -1715,7 +1745,7 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
       // Non-extrusion productive moves (DD-012 D2, #189). 'known' once a tool-state modal (M3/M4/M5)
       // was seen — i.e. this is a CNC/laser/plotter file whose Cut moves are meaningful; 'unavailable'
       // for FDM (no tool-state), where every move is Extrude/Travel and Cut is never set.
-      cutMoves: toolStateSeen || penSeen ? 'known' : 'unavailable',
+      cutMoves: toolStateSeen || (penSeen && !penConflict) ? 'known' : 'unavailable',
       // Canned drilling cycles expanded to geometry (DD-012 phase 2, #189). 'known' once a G81/G82/G83
       // was seen (holes are real segments), else 'unavailable' (no cycles / FDM).
       cannedCycles: cannedCyclesSeen ? 'known' : 'unavailable',
@@ -1740,7 +1770,16 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
     // Pen-plotter pen state (#579, DD-012 D3): the key exists only when the caller configured `pen` (so a
     // default parse, and every golden, is unchanged). 'known' once a matching M280 / a Z-rule pen-down
     // move was seen, else 'unavailable'. Never inferred from an unconfigured number.
-    if (pen !== null) capabilities.penState = penSeen ? 'known' : 'unavailable';
+    if (pen !== null) capabilities.penState = penConflict ? 'inferred' : penSeen ? 'known' : 'unavailable';
+    if (penConflict) {
+      warn(
+        'pen-state-conflict',
+        `${penConflictSegments} segment(s) were drawn as pen strokes before the file showed FDM or spindle codes (at byte ${penConflictByte}); this is probably not a pen plotter, so penState is inferred and those strokes do not make cutMoves known.`,
+        penConflictByte
+      );
+      const w = warnings.get('pen-state-conflict');
+      if (w) w.count = penConflictSegments;
+    }
 
     if (pen !== null && !penSeen) {
       warn(
