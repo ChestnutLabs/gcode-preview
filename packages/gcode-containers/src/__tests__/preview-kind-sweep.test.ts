@@ -222,7 +222,8 @@ describe('Blob caps: exactly at the limit', () => {
   it('the pre-check names the entry and both sizes', async () => {
     const data = RELS_TO_3D + ' '.repeat(5000);
     const built = buildZip([
-      { name: '_rels/.rels', data },
+      // The directory claims a different uncompressed size, so the message can only be quoting the COMPRESSED size.
+      { name: '_rels/.rels', data, central: { uncompressedSize: 123 } },
       { name: '3D/main.model', data: MODEL },
       { name: 'Metadata/plate_1.gcode', data: 'G1\n' }
     ]);
