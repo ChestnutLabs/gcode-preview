@@ -25,6 +25,7 @@ import type {
   CameraView,
   CaptureOptions,
   ColorMode,
+  GeometryWorkerLike,
   GLRendererLike,
   PixelRatioOption,
   ProgressPresentationMode,
@@ -168,6 +169,14 @@ export interface PreviewControllerOptions {
     geometryConcurrency?: 'auto' | 'off' | number;
     /** Max in-flight tube-geometry bytes for the parallel build (DD-028 memory backpressure). 3D only. */
     geometryMemoryBudgetBytes?: number;
+    /**
+     * Geometry-worker factory for the parallel tube build (DD-028). Unset (`null` / `undefined`) keeps the
+     * default: the batteries-included browser Web Worker when `Worker` exists, none otherwise. Pass
+     * `createInlineGeometryWorker` (from `@chestnutlabs/gcode-renderer-three/inline-worker`) on bundlers that can't resolve
+     * the default worker URL (esbuild, Rollup). `geometryConcurrency: 'off'` still wins: no worker is made.
+     * Anything other than a function or unset throws `TypeError` from {@link createPreviewController}. 3D only.
+     */
+    createGeometryWorker?: (() => GeometryWorkerLike) | null;
     /** Advanced/test injectables — pass-throughs of the renderer's own contract (3D only). */
     createRenderer?: (canvas: RenderTargetCanvas) => GLRendererLike;
     scheduleFrame?: (cb: () => void) => void;
@@ -533,6 +542,11 @@ function checkRendererOptions(r: PreviewControllerOptions['renderer']): void {
   if (r.pixelRatio != null) checkPixelRatio(r.pixelRatio);
   if (r.frameContent != null) checkFrameContent(r.frameContent);
   if (r.interactionQuality != null) checkInteractionQuality(r.interactionQuality);
+  if (r.createGeometryWorker != null && typeof r.createGeometryWorker !== 'function') {
+    throw new TypeError(
+      `renderer.createGeometryWorker must be a function or unset (got ${typeof r.createGeometryWorker})`
+    );
+  }
   // Unconditional: null / undefined are the default theme (checkTheme reads `theme ?? {}`).
   checkTheme(r.theme);
 }
@@ -783,8 +797,10 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
           ...(typeof navigator !== 'undefined' && Number.isFinite(navigator.hardwareConcurrency)
             ? { coreBudget: navigator.hardwareConcurrency }
             : {}),
-          ...(typeof Worker !== 'undefined' && r.geometryConcurrency !== 'off'
-            ? { createGeometryWorker: mod.createBrowserGeometryWorker }
+          // A consumer factory (e.g. createInlineGeometryWorker, #634) wins over the browser default; an
+          // unset (`null`) one falls back to it. 'off' makes no worker either way.
+          ...(r.geometryConcurrency !== 'off' && (r.createGeometryWorker != null || typeof Worker !== 'undefined')
+            ? { createGeometryWorker: r.createGeometryWorker ?? mod.createBrowserGeometryWorker }
             : {})
         });
         applyRendererReady(canvas, r3d);

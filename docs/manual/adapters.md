@@ -293,6 +293,36 @@ await import('@chestnutlabs/gcode-renderer-three');
 
 `@chestnutlabs/gcode-renderer-three/lite` is the three-free entry; most apps never import it.
 
+### Renderer options
+
+Every component takes the less common renderer settings in one object: `rendererOptions` on the Vue, React and
+Svelte components, and the `rendererOptions` property on `<gcode-preview>` (an object, so there is no attribute).
+The lower-level APIs (`useGcodePreview`, `createGcodePreview`, `createPreviewController`) take the same keys in
+`renderer`. Set them at mount: the renderer reads them when it starts.
+
+| Option | What it does | Renderer |
+| --- | --- | --- |
+| `mode` | `'3d'` (default) or `'2d'`. The components also take it as `renderer` | both |
+| `adjacentLayers` | How many layers below the current one the 2D view draws faded (default 1). The components also take it as `adjacentLayers` | 2D |
+| `ghostOpacity` | Opacity of those faded layers, in `[0, 1]` (default 0.25) | 2D |
+| `geometryConcurrency` | Parallel tube building: `'auto'` (default), `'off'`, or a worker count | 3D |
+| `geometryMemoryBudgetBytes` | The most tube data the parallel build holds at once | 3D |
+| `createGeometryWorker` | The factory for the parallel build's workers. Pass `createInlineGeometryWorker` on esbuild or plain Rollup ([workers guide](concept-workers.md#parallel-tube-building-without-bundler-worker-support)). `null` keeps the default | 3D |
+| `createRenderer` | Your own WebGL renderer factory (tests, custom contexts) | 3D |
+| `scheduleFrame` | Your own frame scheduler in place of `requestAnimationFrame` (tests) | 3D |
+| `chunksPerTick` | How many geometry chunks the build adds per frame | 3D |
+
+```ts
+import { createInlineGeometryWorker } from '@chestnutlabs/gcode-renderer-three/inline-worker';
+
+// Vue: <GcodePreview :renderer-options="{ createGeometryWorker: createInlineGeometryWorker }" />
+// React: <GcodePreview rendererOptions={{ createGeometryWorker: createInlineGeometryWorker }} />
+// Web Component: el.rendererOptions = { createGeometryWorker: createInlineGeometryWorker };
+```
+
+A `createGeometryWorker` that is not a function throws `TypeError` when the viewer is created.
+`geometryConcurrency: 'off'` makes no workers, so a factory you pass is not called.
+
 ## Look, lens and plate (opt-in)
 
 The **Studio look** (`studioTheme('dark' | 'light')`, a gradient backdrop, a solid build plate with grid and

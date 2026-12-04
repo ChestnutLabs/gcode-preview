@@ -212,8 +212,9 @@ source-model `<ModelViewer>` from the package's **`/model`** subpath (the Prepar
   input, progressive previews for large files, resource limits, and cancellation.
 - **Parallel geometry build** — a geometry worker pool builds extrusion tubes off the main thread
   (byte-identical to serial), bounded by a memory budget and degrading gracefully (pool → serial →
-  lines) with every step disclosed. Big plates stay responsive. On esbuild or plain Rollup, `renderStill`
-  takes `createInlineGeometryWorker` (`@chestnutlabs/gcode-renderer-three/inline-worker`) to keep it parallel.
+  lines) with every step disclosed. Big plates stay responsive. On esbuild or plain Rollup, pass
+  `createInlineGeometryWorker` (`@chestnutlabs/gcode-renderer-three/inline-worker`) as `createGeometryWorker` to keep
+  it parallel: in the components' `rendererOptions`, or to `renderStill`.
 - **Preparation is staged, the reveal is clean** — a `stage` event walks
   `parsing → classifying → building-geometry → preparing-gpu → ready` with a real build percentage,
   and `progressivePreview: 'hold'` suppresses the half-built scene so the model appears in one clean

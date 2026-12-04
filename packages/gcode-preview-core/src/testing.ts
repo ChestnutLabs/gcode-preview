@@ -18,7 +18,13 @@ import {
 } from '@chestnutlabs/toolpath-core';
 import type { ColorMode, GLRendererLike, RenderTargetCanvas } from '@chestnutlabs/gcode-renderer-three';
 import type { WireParseOptions } from '@chestnutlabs/gcode-parser';
-import type { GcodePreviewControls, GcodePreviewState, ParseOutcome, PreviewEvent } from './controller.js';
+import type {
+  GcodePreviewControls,
+  GcodePreviewState,
+  ParseOutcome,
+  PreviewControllerOptions,
+  PreviewEvent
+} from './controller.js';
 
 /** 2 layers × 6 extrude segments; srcByte = i*10; source byteLength 1000. */
 export function makeTestIR(): ToolpathIR {
@@ -45,6 +51,50 @@ export function makeTestIR(): ToolpathIR {
       });
     }
   }
+  return b.finalize();
+}
+
+/**
+ * {@link makeTestIR}'s 12 extrusion segments plus one wipe move on layer 1 (srcByte 120; source byteLength 1000).
+ * The 3D renderer chunks per move kind, so this IR builds as two chunks (extrude + wipe) where {@link makeTestIR}
+ * builds as one: a build paced at one chunk per frame takes two frames.
+ */
+export function makeTwoKindTestIR(): ToolpathIR {
+  const b = new ToolpathIRBuilder({
+    parserVersion: 'behavioral-suite',
+    units: 'mm',
+    unitsSource: 'known',
+    source: { byteLength: 1_000 }
+  });
+  let src = 0;
+  for (let l = 0; l < 2; l++) {
+    for (let s = 0; s < 6; s++) {
+      b.addSegment({
+        x0: 100 + s,
+        y0: 100,
+        z0: 0.2 * (l + 1),
+        x1: 101 + s,
+        y1: 100,
+        z1: 0.2 * (l + 1),
+        e: 1,
+        kind: MoveKind.Extrude,
+        layer: l,
+        srcByte: src++ * 10
+      });
+    }
+  }
+  b.addSegment({
+    x0: 106,
+    y0: 100,
+    z0: 0.4,
+    x1: 106,
+    y1: 102,
+    z1: 0.4,
+    e: 0,
+    kind: MoveKind.Wipe,
+    layer: 1,
+    srcByte: src * 10
+  });
   return b.finalize();
 }
 
@@ -1498,4 +1548,304 @@ function requireUnsupportedWired(log: readonly string[]): void {
       'harness must implement onRendererUnsupported (#520): no renderer-unsupported reached it from a 2D mount'
     );
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// #634: every renderer option an adapter passes through reaches the renderer.
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * The renderer options every adapter passes through untouched: its `rendererOptions` (Vue, React, Svelte, the
+ * Web Component), or `renderer` on the lower-level APIs (`useGcodePreview`, `createGcodePreview`,
+ * `createPreviewController`). The adapters' own props and attributes cover the rest. Frozen, and checked both
+ * ways against the controller's `renderer` type below, so a new option fails to compile until it is listed here,
+ * given a probe in {@link runRendererOptionsSuite} and named in the adapters guide.
+ */
+export const PREVIEW_RENDERER_OPTION_KEYS = Object.freeze([
+  'mode',
+  'adjacentLayers',
+  'ghostOpacity',
+  'geometryConcurrency',
+  'geometryMemoryBudgetBytes',
+  'createGeometryWorker',
+  'createRenderer',
+  'scheduleFrame',
+  'chunksPerTick'
+] as const);
+
+/** One of {@link PREVIEW_RENDERER_OPTION_KEYS}. */
+export type PreviewRendererOptionKey = (typeof PREVIEW_RENDERER_OPTION_KEYS)[number];
+
+type ControllerRendererOptions = NonNullable<PreviewControllerOptions['renderer']>;
+/** The options every adapter exposes as its own prop or attribute, so its `rendererOptions` type omits them. */
+type DeclarativeRendererKey =
+  | 'buildVolume'
+  | 'quality'
+  | 'qualityMode'
+  | 'progressivePreview'
+  | 'cameraMode'
+  | 'cameraFov'
+  | 'pixelRatio'
+  | 'frameContent'
+  | 'interactionQuality'
+  | 'theme'
+  | 'colorMode'
+  | 'tube';
+type SameKeys<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+// Two-way: a controller option missing from the list, or a listed key the controller lacks, is a compile error.
+const rendererOptionKeysMatch: SameKeys<
+  PreviewRendererOptionKey,
+  Exclude<keyof ControllerRendererOptions, DeclarativeRendererKey>
+> = true;
+void rendererOptionKeysMatch;
+
+/** What an adapter gives {@link runRendererOptionsSuite}: one preview per call, built from its public surface. */
+export interface RendererOptionsHarness {
+  /**
+   * Mount one preview on a fresh canvas with a {@link SuiteStubWorker}, {@link makeSuiteStubGL} as `createRenderer`
+   * and a synchronous `scheduleFrame`, then spread `rendererOptions` LAST into the adapter's own `rendererOptions`
+   * (or `renderer`, for a lower-level API), so a probe's values win. Leave every other option at its default:
+   * the geometry probes need the default quality, which builds tubes. Pass `ir` on to the worker as
+   * `new SuiteStubWorker(undefined, ir)`: a probe that needs a different IR supplies it (default {@link makeTestIR}).
+   */
+  create(
+    rendererOptions: Record<string, unknown>,
+    ir?: () => ToolpathIR
+  ): Promise<RendererOptionsInstance> | RendererOptionsInstance;
+}
+
+export interface RendererOptionsInstance {
+  parse(bytes: Uint8Array): Promise<unknown>;
+  getState(): GcodePreviewState;
+  controls: GcodePreviewControls;
+  /** Let microtask round-trips + framework effects settle. */
+  settle(): Promise<void>;
+  dispose(): Promise<void> | void;
+}
+
+/** A probe shows its option reached the renderer. */
+interface RendererOptionProbe {
+  run(h: RendererOptionsHarness, expect: TestApi['expect']): Promise<void>;
+}
+
+/** Mount with `opts`, parse the suite IR and let it settle; the caller reads the instance, then disposes it. */
+async function mountAndParse(
+  h: RendererOptionsHarness,
+  opts: Record<string, unknown>,
+  ir?: () => ToolpathIR
+): Promise<RendererOptionsInstance> {
+  const a = await h.create(opts, ir);
+  await a.settle();
+  await a.parse(new Uint8Array(1_000));
+  await a.settle();
+  return a;
+}
+
+/**
+ * Settle until `done()` (bounded). The 3D renderer loads through a dynamic import, which a cold run (a fresh
+ * transform of three.js) can take many ticks to resolve.
+ */
+async function settleUntil(a: RendererOptionsInstance, done: () => boolean): Promise<void> {
+  for (let i = 0; i < 400 && !done(); i++) await a.settle();
+}
+
+/** Mount and parse with `opts`, then wait for the 3D build to finish (or the renderer to fail). */
+async function mountAndBuild3D(
+  h: RendererOptionsHarness,
+  opts: Record<string, unknown>,
+  ir?: () => ToolpathIR
+): Promise<RendererOptionsInstance> {
+  const a = await mountAndParse(h, opts, ir);
+  await settleUntil(a, () => a.getState().activeQuality !== null || a.getState().error !== null);
+  return a;
+}
+
+/** Route `getContext('2d')` to a context that records the `globalAlpha` of every stroke since the last clear. */
+function record2DStrokeAlphas(): { alphas(): number[]; restore(): void } {
+  const proto = HTMLCanvasElement.prototype;
+  const original = proto.getContext;
+  let alphas: number[] = [];
+  const ctx = {
+    strokeStyle: '',
+    lineWidth: 1,
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    globalAlpha: 1,
+    beginPath: () => undefined,
+    moveTo: () => undefined,
+    lineTo: () => undefined,
+    stroke: () => {
+      alphas.push(ctx.globalAlpha);
+    },
+    clearRect: () => {
+      alphas = [];
+    }
+  };
+  proto.getContext = function (this: HTMLCanvasElement, id: string, ...rest: unknown[]) {
+    if (id !== '2d') return (original as (...a: unknown[]) => unknown).call(this, id, ...rest);
+    return ctx;
+  } as unknown as typeof proto.getContext;
+  return {
+    alphas: () => alphas,
+    restore: () => {
+      proto.getContext = original;
+    }
+  };
+}
+
+/**
+ * The 2D stroke alphas after a parse with `opts` (mode '2d' is added), showing layers 0–1: the top layer is
+ * active, so the bottom one is its ghost.
+ */
+async function strokeAlphas2D(h: RendererOptionsHarness, opts: Record<string, unknown>): Promise<number[]> {
+  const rec = record2DStrokeAlphas();
+  try {
+    const a = await mountAndParse(h, { mode: '2d', ...opts });
+    a.controls.setLayerRange(0, 1);
+    await a.settle();
+    const alphas = [...rec.alphas()];
+    await a.dispose();
+    return alphas;
+  } finally {
+    rec.restore();
+  }
+}
+
+/** How many times a geometry-worker factory ran for a parse with `opts`; the factory throws (serial fallback). */
+async function geometryWorkersMade(h: RendererOptionsHarness, opts: Record<string, unknown>): Promise<number> {
+  let made = 0;
+  const a = await mountAndBuild3D(h, {
+    createGeometryWorker: () => {
+      made++;
+      throw new Error('suite geometry worker: refused (the build falls back to serial)');
+    },
+    ...opts
+  });
+  // A count of 0 only means something once the build ran: a renderer that never bound makes no worker either.
+  const built = a.getState().activeQuality !== null;
+  await a.dispose();
+  if (!built) throw new Error('suite: the 3D build never finished, so the worker count proves nothing');
+  return made;
+}
+
+/** How many frames a 3D build of {@link makeTwoKindTestIR} (two chunks) asks `scheduleFrame` for, with `opts`. */
+async function buildFrames(h: RendererOptionsHarness, opts: Record<string, unknown>): Promise<number> {
+  let frames = 0;
+  const a = await mountAndBuild3D(
+    h,
+    {
+      scheduleFrame: (cb: () => void) => {
+        frames++;
+        cb();
+      },
+      ...opts
+    },
+    makeTwoKindTestIR
+  );
+  const built = a.getState().activeQuality !== null && a.getState().segmentCount === 13;
+  await a.dispose();
+  if (!built) throw new Error('suite: the two-kind 3D build never finished, so the frame count proves nothing');
+  return frames;
+}
+
+// `satisfies` the full key record: a listed option without a probe is a compile error.
+const RENDERER_OPTION_PROBES = {
+  mode: {
+    async run(h, expect) {
+      // A 2D mount strokes through a 2D context; the 3D default never asks for one.
+      expect((await strokeAlphas2D(h, {})).length).toBeGreaterThan(0);
+    }
+  },
+  adjacentLayers: {
+    async run(h, expect) {
+      // The default (1) dims the layer below the active one; 0 draws the active layer only, all at full alpha.
+      const alphas = await strokeAlphas2D(h, { adjacentLayers: 0 });
+      expect(alphas.length).toBeGreaterThan(0);
+      expect(alphas.every((x) => x === 1)).toBe(true);
+    }
+  },
+  ghostOpacity: {
+    async run(h, expect) {
+      // The ghost layer is drawn at the requested opacity (default 0.25).
+      expect((await strokeAlphas2D(h, { ghostOpacity: 0.5 })).includes(0.5)).toBe(true);
+    }
+  },
+  geometryConcurrency: {
+    async run(h, expect) {
+      // A number forces the pool for this small IR ('auto' would stay serial); 'off' makes no worker.
+      expect(await geometryWorkersMade(h, { geometryConcurrency: 1 })).toBeGreaterThan(0);
+      expect(await geometryWorkersMade(h, { geometryConcurrency: 'off' })).toBe(0);
+    }
+  },
+  geometryMemoryBudgetBytes: {
+    async run(h, expect) {
+      // The renderer rejects a budget of 0 at construction: a failure to start, in state. Read before any
+      // parse, which clears the error. The 3D renderer loads on demand, so allow a few settles.
+      const a = await h.create({ geometryMemoryBudgetBytes: 0 });
+      await settleUntil(a, () => a.getState().error !== null);
+      expect(a.getState().error?.code).toBe('E_RENDERER_LOAD');
+      expect(a.getState().error?.message).toBe('geometryMemoryBudgetBytes must be a finite number > 0 (got 0)');
+      await a.dispose();
+    }
+  },
+  createGeometryWorker: {
+    async run(h, expect) {
+      expect(await geometryWorkersMade(h, { geometryConcurrency: 1 })).toBeGreaterThan(0);
+      // null is unset: the default factory, which this DOM shim has no Worker for, so the build stays serial.
+      const a = await mountAndBuild3D(h, { geometryConcurrency: 1, createGeometryWorker: null });
+      expect(a.getState().activeQuality).toBe('tubes');
+      expect(a.getState().error).toBeNull();
+      expect(a.getState().segmentCount).toBe(12);
+      await a.dispose();
+    }
+  },
+  createRenderer: {
+    async run(h, expect) {
+      let made = 0;
+      const a = await mountAndBuild3D(h, {
+        createRenderer: (canvas: HTMLCanvasElement) => {
+          made++;
+          return makeSuiteStubGL(canvas);
+        }
+      });
+      expect(made).toBe(1);
+      await a.dispose();
+    }
+  },
+  scheduleFrame: {
+    async run(h, expect) {
+      let frames = 0;
+      const a = await mountAndBuild3D(h, {
+        scheduleFrame: (cb: () => void) => {
+          frames++;
+          cb();
+        }
+      });
+      expect(frames).toBeGreaterThan(0);
+      await a.dispose();
+    }
+  },
+  chunksPerTick: {
+    async run(h, expect) {
+      // Count mode: the two-kind IR is two chunks (extrude + wipe), so one chunk per tick takes one frame more
+      // than two per tick. (Unset is time-budget mode, which is not deterministic, so it is not compared.)
+      const one = await buildFrames(h, { chunksPerTick: 1 });
+      const two = await buildFrames(h, { chunksPerTick: 2 });
+      expect(one - two).toBe(1);
+    }
+  }
+} satisfies Record<PreviewRendererOptionKey, RendererOptionProbe>;
+
+/**
+ * #634 parity case: each {@link PREVIEW_RENDERER_OPTION_KEYS} option, passed through the adapter, reaches the
+ * renderer. Run it once per public surface (the component and the lower-level API).
+ */
+export function runRendererOptionsSuite(api: TestApi, harness: RendererOptionsHarness): void {
+  const { describe, it, expect } = api;
+  describe('renderer options reach the renderer (#634)', () => {
+    for (const key of PREVIEW_RENDERER_OPTION_KEYS) {
+      const probe: RendererOptionProbe = RENDERER_OPTION_PROBES[key];
+      it(key, () => probe.run(harness, expect));
+    }
+  });
 }
