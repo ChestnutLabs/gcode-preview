@@ -40,7 +40,8 @@ export interface ToolpathEvidence {
  * primary model part; its mesh content is NOT inspected, so a 3MF with an empty model part still reports it.
  */
 export interface ModelEvidence {
-  format: 'stl-ascii' | 'stl-binary' | '3mf';
+  /** `'stl'`: recognised by the `.stl` name only (the bytes match neither STL layout, e.g. a truncated file). */
+  format: 'stl-ascii' | 'stl-binary' | 'stl' | '3mf';
   part?: string;
 }
 
@@ -82,14 +83,19 @@ const STL_TRIANGLE = 50;
 const startsWith = (b: Uint8Array, magic: number[]): boolean => magic.every((m, i) => b[i] === m);
 
 /**
- * Binary STL: an 80-byte header, a u32 triangle count `n`, then `n` 50-byte records. The size rule is checked
- * BEFORE the ASCII "solid" prefix because many binary STLs write a header that starts with "solid". An empty
- * file (`n` = 0) does not count: it would match any 84-byte file.
+ * Binary STL, by the SAME rule as the model loader's `parseStl` (gcode-model-renderer/src/stl.ts — it cannot be
+ * imported: that package depends on this one). An 80-byte header, a u32 triangle count `n`, then `n` 50-byte
+ * records; the loader takes its binary path when the size is exactly 84 + 50n (checked BEFORE the ASCII "solid"
+ * prefix, since many binary STLs write a header that starts with "solid") or when the file does not start with
+ * "solid", and then accepts any size of at least 84 + 50n - 2 (it never reads a last record's 2-byte attribute
+ * word, and trailing bytes are fine). An empty file (`n` = 0) does not count: it would match any 84-byte file.
  */
 function isBinaryStl(head: Uint8Array, size: number): boolean {
-  if (head.length < STL_HEADER) return false;
+  // A head shorter than 84 bytes reads its missing count bytes as undefined, so n is 0 and the next line refuses it.
   const n = (head[80] | (head[81] << 8) | (head[82] << 16) | (head[83] << 24)) >>> 0;
-  return n > 0 && STL_HEADER + STL_TRIANGLE * n === size;
+  if (n === 0) return false;
+  const full = STL_HEADER + STL_TRIANGLE * n;
+  return size >= full - 2 && (size === full || !isAsciiStl(head));
 }
 
 /** ASCII STL: "solid" at one of the first five byte offsets (a BOM may precede it). */
@@ -153,6 +159,10 @@ export async function detectPreviewKind(
   if (isAsciiStl(head)) {
     return { kind: 'model', evidence: { model: { format: 'stl-ascii' } }, via: 'magic', warnings: [] };
   }
+  if (STL_EXT.test(name)) {
+    // Neither STL rule matched (e.g. a truncated binary STL), but the name says STL: let the model loader judge it.
+    return { kind: 'model', evidence: { model: { format: 'stl' } }, via: 'name', warnings: [] };
+  }
   if (/\.bgcode$/i.test(name)) {
     return none([warn('preview-kind-name-mismatch', `'${name}' is named .bgcode but does not start with GCDE`)]);
   }
@@ -193,11 +203,12 @@ async function inspectArchive(
       const where = readCentralDirectoryLocation(tail);
       // A directory that begins before the tail window needs its own bounded read. An absent EOCD, a ZIP64
       // sentinel or an offset past the end falls through to readDirectoryAt, which names the problem.
-      const spills = where !== null && where.cdOffset < tailStart && where.cdOffset + where.cdSize <= size;
+      const spills = where !== null && where.cdOffset < tailStart;
       if (spills && size - where.cdOffset > limits.maxMetadataBytes) {
+        // The bytes cap the metadata reads use (extractEntry raises the same code at it), not the entry-COUNT code.
         throw new ContainerError(
-          'E_CONTAINER_LIMIT_ENTRIES',
-          `central directory reaches ${size - where.cdOffset} B before the end (> ${limits.maxMetadataBytes})`
+          'E_CONTAINER_LIMIT_EXPANDED',
+          `central directory region of ${size - where.cdOffset} B exceeds maxMetadataBytes (${limits.maxMetadataBytes})`
         );
       }
       dir = spills
@@ -206,14 +217,16 @@ async function inspectArchive(
       readEntryText = async (entry, budget) => {
         // Local header (30 B) + name + extra + payload, as its own small buffer; the entry is re-based to 0.
         const start = entry.localHeaderOffset;
-        const header = await read(start, Math.min(start + 30, size));
-        if (header.length < 30) throw new ContainerError('E_CONTAINER_FORMAT', `bad local header for '${entry.name}'`);
+        // Bound the slice BEFORE reading it: this is the only thing that stops a lying compressedSize from
+        // pulling the whole Blob into memory (extractEntry's own cap would only refuse it afterwards).
         if (entry.compressedSize > limits.maxMetadataBytes) {
           throw new ContainerError(
             'E_CONTAINER_LIMIT_EXPANDED',
             `entry '${entry.name}' is ${entry.compressedSize} B (> cap ${limits.maxMetadataBytes})`
           );
         }
+        // A short header (offset past the end) reads as zero lengths; locatePayload then reports the bad header.
+        const header = await read(start, Math.min(start + 30, size));
         const total = 30 + u16(header, 26) + u16(header, 28) + entry.compressedSize;
         const local = await read(start, Math.min(start + total, size));
         return new TextDecoder().decode(

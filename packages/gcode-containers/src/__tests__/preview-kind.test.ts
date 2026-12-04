@@ -132,9 +132,57 @@ describe('detectPreviewKind: plain files', () => {
     expect(r.evidence.model?.format).toBe('stl-binary');
   });
 
-  it('size one byte off the 84 + 50n rule is not binary STL', async () => {
-    const bytes = new Uint8Array(84 + 50 * 2 + 1);
+  // The model loader (parseStl) takes its binary path for a non-"solid" header at ANY size >= 84 + 50n - 2
+  // (trailing bytes are fine), and for a "solid" header only at exactly 84 + 50n. detectPreviewKind must agree.
+  it.each([
+    ['exact', 0],
+    ['2 bytes short (the loader never reads the last attribute word)', -2],
+    ['100 bytes of trailing data', 100],
+    ['1 byte of trailing data', 1]
+  ])(
+    'non-solid header, 84 + 50n %s: binary STL, by bytes and by Blob, with or without a .stl name',
+    async (_l, delta) => {
+      const bytes = new Uint8Array(84 + 50 * 2 + delta);
+      putU32(bytes, 80, 2);
+      for (const name of ['part.stl', 'part.dat']) {
+        for (const src of [bytes, blobOf(bytes)]) {
+          expect(await detectPreviewKind(name, src)).toEqual({
+            kind: 'model',
+            evidence: { model: { format: 'stl-binary' } },
+            via: 'magic',
+            warnings: []
+          });
+        }
+      }
+    }
+  );
+
+  it('non-solid header, 3 bytes short of 84 + 50n: not a binary STL; only the .stl name still routes it', async () => {
+    const bytes = new Uint8Array(84 + 50 * 2 - 3);
     putU32(bytes, 80, 2);
+    expect(await detectPreviewKind('part.dat', bytes)).toEqual({ kind: null, evidence: {}, via: 'name', warnings: [] });
+    expect(await detectPreviewKind('part.stl', bytes)).toEqual({
+      kind: 'model',
+      evidence: { model: { format: 'stl' } },
+      via: 'name',
+      warnings: []
+    });
+  });
+
+  it('a "solid" header with trailing bytes (or 2 short) is ASCII, not binary; only the exact size makes it binary', async () => {
+    const bytes = new Uint8Array(84 + 50 * 2 + 1);
+    bytes.set(enc.encode('solid x'));
+    putU32(bytes, 80, 2);
+    expect((await detectPreviewKind('a.stl', bytes)).evidence).toEqual({ model: { format: 'stl-ascii' } });
+    const short = new Uint8Array(84 + 50 * 2 - 2);
+    short.set(enc.encode('solid x'));
+    putU32(short, 80, 2);
+    expect((await detectPreviewKind('a.stl', short)).evidence).toEqual({ model: { format: 'stl-ascii' } });
+  });
+
+  it('an unnamed 100-byte non-STL file with a count that does not fit is not an STL', async () => {
+    const bytes = new Uint8Array(100);
+    putU32(bytes, 80, 5);
     expect((await detectPreviewKind('a.dat', bytes)).kind).toBeNull();
   });
 
@@ -332,7 +380,9 @@ describe('detectPreviewKind: caps and hostile archives', () => {
     }));
     entries.push({ name: 'Metadata/plate_1.gcode', data: 'G1\n' });
     entries.push({ name: '3D/3dmodel.model', data: MODEL });
-    const bytes = zip(entries);
+    const built = buildZip(entries.map((e) => ({ deflate: true, ...e })));
+    const bytes = built.bytes;
+    const cdStart = built.cdOffset;
     const r = await detectPreviewKind('x.gcode.3mf', blobOf(bytes));
     expect(r.evidence).toEqual({
       toolpath: { format: 'gcode-3mf', plates: 1 },
@@ -341,7 +391,12 @@ describe('detectPreviewKind: caps and hostile archives', () => {
     // ...and a cap below the directory size refuses it rather than reading it.
     const capped = await detectPreviewKind('x.gcode.3mf', blobOf(bytes), { limits: { maxMetadataBytes: 50_000 } });
     expect(capped.kind).toBeNull();
-    expect(capped.warnings[0].message.startsWith('E_CONTAINER_LIMIT_ENTRIES:')).toBe(true);
+    expect(capped.warnings).toEqual([
+      {
+        code: 'preview-kind-archive-unreadable',
+        message: `E_CONTAINER_LIMIT_EXPANDED: central directory region of ${bytes.length - cdStart} B exceeds maxMetadataBytes (50000)`
+      }
+    ]);
   });
 
   it('a Blob read touches only the head and the tail, never the middle', async () => {
@@ -365,6 +420,104 @@ describe('detectPreviewKind: caps and hostile archives', () => {
     // The second read starts at the tail window: the last 64 KiB + 22 bytes, not the 360 KB payload.
     expect(ranges[1]).toEqual([bytes.length - (64 * 1024 + 22), bytes.length]);
     expect(ranges).toHaveLength(2);
+  });
+
+  /** A Blob stand-in that records every slice range asked for. */
+  const spyBlob = (bytes: Uint8Array) => {
+    const ranges: [number, number][] = [];
+    return {
+      ranges,
+      blob: {
+        size: bytes.length,
+        slice: (s = 0, e = bytes.length) => {
+          ranges.push([s, e]);
+          return { arrayBuffer: async () => bytes.slice(s, e).buffer };
+        }
+      }
+    };
+  };
+
+  it('a STORED rels entry that claims more than maxMetadataBytes is refused BEFORE its slice is read', async () => {
+    const built = buildZip([
+      { name: '_rels/.rels', data: RELS_TO_3D + ' '.repeat(5000) }, // stored: compressedSize ~5.1 KB
+      { name: '3D/main.model', data: MODEL },
+      { name: 'Metadata/plate_1.gcode', data: 'G1\n' }
+    ]);
+    const { blob, ranges } = spyBlob(built.bytes);
+    const r = await detectPreviewKind('x.gcode.3mf', blob, { limits: { maxMetadataBytes: 1000 } });
+    expect(r.kind).toBe('toolpath');
+    expect(r.warnings.map((w) => w.code)).toEqual(['preview-kind-model-part-unreadable']);
+    expect(r.warnings[0].message.startsWith('E_CONTAINER_LIMIT_EXPANDED:')).toBe(true);
+    // Only the head and the (whole, because the file is small) tail were read: no slice for the rels payload.
+    expect(ranges).toEqual([
+      [0, 128],
+      [0, built.bytes.length]
+    ]);
+  });
+
+  it('the OPC relationship fallback works through a Blob when the rels is NOT the first entry', async () => {
+    const built = buildZip([
+      { name: 'Metadata/plate_1.gcode', data: 'G1 X1\n', deflate: true },
+      { name: 'Metadata/pad.txt', data: 'padding padding padding' },
+      { name: '_rels/.rels', data: RELS_TO_3D, deflate: true, localExtra: Uint8Array.of(1, 2, 3, 4, 5, 6, 7) },
+      { name: '3D/Main.model', data: MODEL, deflate: true }
+    ]);
+    expect(built.locals[2].offset).toBeGreaterThan(0);
+    const { blob, ranges } = spyBlob(built.bytes);
+    const r = await detectPreviewKind('x.gcode.3mf', blob);
+    expect(r.evidence).toEqual({
+      toolpath: { format: 'gcode-3mf', plates: 1 },
+      model: { format: '3mf', part: '3d/main.model' }
+    });
+    // head, tail, then the 30-byte local header and the rels entry's own local record at its real offset.
+    expect(ranges[2]).toEqual([built.locals[2].offset, built.locals[2].offset + 30]);
+    expect(ranges[3]).toEqual([built.locals[2].offset, built.locals[3].offset]);
+    expect(ranges).toHaveLength(4);
+  });
+
+  it('a central directory whose size runs past the end of a large Blob is E_CONTAINER_FORMAT "extends past"', async () => {
+    const entries = Array.from({ length: 900 }, (_, i) => ({
+      name: `Metadata/pad_${String(i).padStart(4, '0')}_${'x'.repeat(80)}.txt`,
+      data: 'p'
+    }));
+    const built = buildZip(entries);
+    putU32(built.bytes, built.eocdOffset + 12, built.cdSize + 5000);
+    for (const s of [built.bytes, blobOf(built.bytes)]) {
+      const r = await detectPreviewKind('x.3mf', s);
+      expect(r.warnings).toEqual([
+        {
+          code: 'preview-kind-archive-unreadable',
+          message: 'E_CONTAINER_FORMAT: central directory extends past the archive'
+        }
+      ]);
+    }
+  });
+
+  it('a rels whose local header offset is past the end reports the bad local header, by bytes and by Blob', async () => {
+    const built = buildZip([
+      { name: '_rels/.rels', data: RELS_TO_3D, deflate: true, central: { localHeaderOffset: 5_000_000 } },
+      { name: 'Metadata/plate_1.gcode', data: 'G1\n', deflate: true }
+    ]);
+    for (const s of [built.bytes, blobOf(built.bytes)]) {
+      const r = await detectPreviewKind('x.gcode.3mf', s);
+      expect(r.kind).toBe('toolpath');
+      expect(r.warnings).toEqual([
+        {
+          code: 'preview-kind-model-part-unreadable',
+          message: "E_CONTAINER_FORMAT: bad local header for '_rels/.rels'"
+        }
+      ]);
+    }
+  });
+
+  it('an archive with no plates and an unreadable rels is null with ONLY the unreadable warning', async () => {
+    const built = buildZip([
+      { name: '_rels/.rels', data: RELS_TO_3D, deflate: true, payload: Uint8Array.of(0xff, 0xff, 0xff, 0xff) },
+      { name: 'a.txt', data: 'x' }
+    ]);
+    const r = await detectPreviewKind('x.3mf', built.bytes);
+    expect(r.kind).toBeNull();
+    expect(r.warnings.map((w) => w.code)).toEqual(['preview-kind-model-part-unreadable']);
   });
 
   it('truncated archives (no EOCD) are null, never a throw', async () => {
