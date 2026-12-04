@@ -104,8 +104,16 @@ describe('DD-028 renderer pool wiring', () => {
   it('a forced pool build produces the same scene as the synchronous build (byte-equivalent geometry)', async () => {
     // geometryConcurrency:2 forces the pool (bypassing the size threshold) over a multi-chunk tube build.
     const pooled = makeRenderer({ concurrency: 2 });
+    const statsEvents: unknown[] = [];
+    pooled.onEvent((e) => {
+      if (e.type === 'renderStats') statsEvents.push(e.stats);
+    });
     pooled.setIR(makeTubeIR(6, 800)); // 4800 extrude segs → multiple tube chunks
     await settle();
+    // The pool path's event carries the very frozen snapshot getRenderStats() returns, not an equal copy.
+    expect(statsEvents.length).toBe(1);
+    expect(statsEvents[0]).toBe(pooled.getRenderStats());
+    expect(Object.isFrozen(statsEvents[0])).toBe(true);
 
     const serial = makeRenderer({ concurrency: 'off' });
     serial.setIR(makeTubeIR(6, 800));
@@ -250,7 +258,10 @@ describe('DD-028 renderer pool wiring', () => {
     const stats = failed.getRenderStats();
     expect(stats?.buildParallelism).toBe('main');
     expect(stats?.geometryMode).toBe('tubes');
-    expect(stats?.disclosures.some((d) => /pool→serial-tubes/.test(d))).toBe(true);
+    expect(stats?.disclosures).toEqual(['pool→serial-tubes: the browser gave no detail']);
+    expect(stats?.disclosureRecords).toEqual([
+      { code: 'pool-serial-tubes', params: { reason: 'the browser gave no detail' } }
+    ]);
     expect(failed.chunkMeshes.length).toBe(serial.chunkMeshes.length);
     expect(tubeVertexTotal(failed)).toBe(tubeVertexTotal(serial));
     failed.dispose();

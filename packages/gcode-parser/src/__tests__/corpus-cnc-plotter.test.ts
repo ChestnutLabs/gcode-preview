@@ -1,12 +1,14 @@
 /**
  * #189 corpus: servo-pen plotter, Z-lift pen plotter and inch-units (G20) router fixtures.
  *
- * These pin what the parser does TODAY, in literal values, so a change in behaviour is a visible,
- * reviewed re-pin rather than a silent drift. One of the pinned behaviours is a known gap:
+ * These pin what the parser does, in literal values, so a change in behaviour is a visible, reviewed
+ * re-pin rather than a silent drift.
  *
- * - Pen state is not modelled (DD-012 D3 `penState`, #579). `M280` is an `unsupported-command`, and a
- *   Z-lift pen has no tool-on code, so a pen-down stroke is `Travel` (kind 2) exactly like a pen-up move,
- *   and `bounds` (the drawn extent) is empty. Only `boundsWithTravel` holds the drawing.
+ * - Pen state is opt-in (DD-012 D3 `penState`, #579). A DEFAULT parse does not model it: `M280` is an
+ *   `unsupported-command`, and a Z-lift pen has no tool-on code, so a pen-down stroke is `Travel` (kind 2)
+ *   exactly like a pen-up move, and `bounds` (the drawn extent) is empty; only `boundsWithTravel` holds
+ *   the drawing. These blocks are the "unconfigured" proof. The "with parseOptions.pen" blocks at the
+ *   end pin the configured result: the strokes are `Cut`, and `bounds` holds the drawing.
  *
  * G20 is converted (#578): IR coordinates are always mm, and `header.units` is `'in'`, the file's
  * declaration. The inch block below pins the converted values.
@@ -174,5 +176,45 @@ describe('cnc-canned-cycles (G81/G82/G83 with L repeats, #189)', () => {
     const codes = ir.header.warnings.map((w) => w.code);
     expect(codes).not.toContain('canned-cycle-bad-repeat');
     expect(codes).not.toContain('canned-cycle-missing-word');
+  });
+});
+
+describe('plotter fixtures WITH parseOptions.pen (#579)', () => {
+  const parseWith = (name: string, pen: unknown): ToolpathIR =>
+    parseGcodeToIR(readFileSync(join(cncDir, name), 'utf8'), { sourceId: name, pen } as never).ir;
+
+  it('servo pen (S20..40 is down): 4 rectangle strokes and 126 circle arc segments are Cut, rapids stay Travel', () => {
+    const ir = parseWith('plotter-servo-pen.gcode', { servo: { pin: 0, downAngles: [20, 40] } });
+    expect(ir.segments.count).toBe(133);
+    expect(kindHistogram(ir)).toEqual({ 2: 3, 128: 4, 160: 126 });
+    expect(seg(ir, 0)).toBe('2 (0.0000,0.0000,0.0000)->(10.0000,10.0000,0.0000)');
+    expect(seg(ir, 1)).toBe('128 (10.0000,10.0000,0.0000)->(40.0000,10.0000,0.0000)');
+    expect(seg(ir, 4)).toBe('128 (10.0000,30.0000,0.0000)->(10.0000,10.0000,0.0000)');
+    expect(seg(ir, 5)).toBe('2 (10.0000,10.0000,0.0000)->(50.0000,20.0000,0.0000)');
+    expect(seg(ir, 131)).toBe('160 (50.0086,19.5842,0.0000)->(50.0000,20.0000,0.0000)');
+    expect(seg(ir, 132)).toBe('2 (50.0000,20.0000,0.0000)->(0.0000,0.0000,0.0000)');
+    expect(box(ir.bounds)).toBe('(10.0000,10.0000,0.0000)-(70.0000,30.0000,0.0000)');
+    expect(ir.header.capabilities.cutMoves).toBe('known');
+    expect(ir.header.capabilities.penState).toBe('known');
+    expect(warningCodes(ir)).toEqual(['layers-unavailable']);
+  });
+
+  it('Z pen (Z <= 0 is down): the 4 strokes are Cut; the plunges, lifts and rapids stay Travel', () => {
+    const ir = parseWith('plotter-z-pen.gcode', { z: { downAtOrBelow: 0 } });
+    expect(ir.segments.count).toBe(12);
+    expect(kindHistogram(ir)).toEqual({ 2: 8, 128: 4 });
+    expect(seg(ir, 2)).toBe('2 (10.0000,10.0000,5.0000)->(10.0000,10.0000,0.0000)'); // plunge
+    expect(seg(ir, 3)).toBe('128 (10.0000,10.0000,0.0000)->(30.0000,10.0000,0.0000)');
+    expect(seg(ir, 6)).toBe('2 (10.0000,10.0000,0.0000)->(10.0000,10.0000,5.0000)'); // lift
+    expect(box(ir.bounds)).toBe('(10.0000,10.0000,0.0000)-(40.0000,25.0000,0.0000)');
+    expect(ir.header.capabilities.cutMoves).toBe('known');
+    expect(ir.header.capabilities.penState).toBe('known');
+  });
+
+  it('a servo pen option on the Z fixture (no M280) matches nothing: all Travel, one info hint', () => {
+    const ir = parseWith('plotter-z-pen.gcode', { servo: { downAngles: [20, 40] } });
+    expect(kindHistogram(ir)).toEqual({ 2: 12 });
+    expect(ir.header.capabilities.penState).toBe('unavailable');
+    expect(warningCodes(ir)).toEqual(['layers-unavailable', 'pen-state-no-match']);
   });
 });

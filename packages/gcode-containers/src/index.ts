@@ -28,3 +28,14 @@ export type {
   ContainerMetadata,
   StreamLike
 } from './gcode-3mf.js';
+export { detectPreviewKind, previewHint } from './preview-kind.js';
+export type {
+  PreviewKind,
+  PreviewDetection,
+  ToolpathEvidence,
+  ModelEvidence,
+  BlobLike,
+  DetectPreviewKindOptions
+} from './preview-kind.js';
+/** @internal Shared 3MF primary-model-part rule (conventional path, OPC root relationship, any .model). */
+export { locateModelPart } from './model-part.js';

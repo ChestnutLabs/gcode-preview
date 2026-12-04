@@ -61,6 +61,20 @@ describe('worker protocol v1 (#45)', () => {
     session.dispose();
   });
 
+  it('parseOptions.pen reaches the engine through the worker (#579 parity)', async () => {
+    const worker = loopbackWorker();
+    const session = new GcodeParseSession({ worker });
+    const gcode = 'G0 Z0\nG1 X10 F600\n';
+    const withPen = await session.parse(gcode, { pen: { z: { downAtOrBelow: 0 } } });
+    expect(Array.from(withPen.ir.segments.kind.subarray(0, withPen.ir.segments.count))).toEqual([2, 128]);
+    expect((withPen.ir.header.capabilities as unknown as Record<string, unknown>).penState).toBe('known');
+    session.dispose();
+    const plainSession = new GcodeParseSession({ worker: loopbackWorker() });
+    const plain = await plainSession.parse(gcode, {});
+    expect(Array.from(plain.ir.segments.kind.subarray(0, plain.ir.segments.count))).toEqual([2, 2]);
+    plainSession.dispose();
+  });
+
   it('cooperative cancel: acknowledged in <250 ms WITHOUT terminate (§5.2 amendment)', async () => {
     const worker = loopbackWorker();
     const session = new GcodeParseSession({ worker });

@@ -39,6 +39,8 @@ export interface BuildEntry {
   deflate?: boolean;
   /** Replace the stored payload bytes (e.g. corrupt deflate data). */
   payload?: Uint8Array;
+  /** Extra-field bytes placed after the LOCAL header name (real archives carry timestamps/alignment here). */
+  localExtra?: Uint8Array;
   local?: Partial<HeaderFields>;
   central?: Partial<HeaderFields> & { localHeaderOffset?: number };
 }
@@ -114,8 +116,9 @@ export function buildZip(entries: BuildEntry[], opts: BuildOptions = {}): Built 
       .u32(l.compressedSize)
       .u32(l.uncompressedSize)
       .u16(lName.length)
-      .u16(0)
-      .raw(lName);
+      .u16(e.localExtra?.length ?? 0)
+      .raw(lName)
+      .raw(e.localExtra ?? new Uint8Array(0));
     const dataStart = out.length;
     out.raw(comp);
     locals.push({ offset, dataStart });

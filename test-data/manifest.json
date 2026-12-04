@@ -928,7 +928,7 @@
         "cutMoves": "unavailable"
       },
       "sizeTier": "tiny",
-      "limitations": "Pen state is not modelled: M280 is reported as unsupported-command, so pen-down strokes are Travel like pen-up moves, and bounds (drawn extent) is empty; only boundsWithTravel holds the drawing (#579, DD-012 D3 penState; framing: #580). Not validated on hardware."
+      "limitations": "Pen state is opt-in (#579, DD-012 D3 penState): a default parse does not model it, so M280 is reported as unsupported-command, pen-down strokes are Travel like pen-up moves, and bounds (drawn extent) is empty; only boundsWithTravel holds the drawing. With parseOptions.pen = { servo: { downAngles: [20, 40] } } the strokes are Cut and bounds holds the drawing (pinned in corpus-cnc-plotter.test.ts; the angles are machine-specific). Framing: #580. Not validated on hardware."
     },
     {
       "id": "cnc-plotter-z-pen",
@@ -950,7 +950,7 @@
         "cutMoves": "unavailable"
       },
       "sizeTier": "tiny",
-      "limitations": "Pen state is not modelled: a Z-lift pen has no tool-on code, so pen-down strokes are Travel like pen-up moves, and bounds (drawn extent) is empty; only boundsWithTravel holds the drawing (#579, DD-012 D3 penState; framing: #580). Not validated on hardware."
+      "limitations": "Pen state is opt-in (#579, DD-012 D3 penState): a default parse has no tool-on code to read, so pen-down strokes are Travel like pen-up moves, and bounds (drawn extent) is empty; only boundsWithTravel holds the drawing. With parseOptions.pen = { z: { downAtOrBelow: 0 } } the strokes are Cut and bounds holds the drawing (pinned in corpus-cnc-plotter.test.ts; the threshold is machine-specific). Framing: #580. Not validated on hardware."
     },
     {
       "id": "cnc-router-inch-g20",

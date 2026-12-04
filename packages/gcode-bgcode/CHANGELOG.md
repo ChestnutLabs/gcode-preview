@@ -1,5 +1,13 @@
 # @chestnutlabs/gcode-bgcode
 
+## 0.25.0
+
+### Patch Changes
+
+- Updated dependencies [[`fbc113b`](https://github.com/ChestnutLabs/gcode-preview/commit/fbc113bff4847d6956559f9a0c273950cac94f15), [`550aa30`](https://github.com/ChestnutLabs/gcode-preview/commit/550aa307677d29ed348241af764e3d5511661590), [`4d37541`](https://github.com/ChestnutLabs/gcode-preview/commit/4d37541f51faea81685ca7332192a4c0aa023232), [`a78b8a4`](https://github.com/ChestnutLabs/gcode-preview/commit/a78b8a481f686539664887efabebb3c50f0df7b0), [`aabeb4b`](https://github.com/ChestnutLabs/gcode-preview/commit/aabeb4b5f0470023111e461d2047e0ae3960d202)]:
+  - @chestnutlabs/gcode-containers@0.25.0
+  - @chestnutlabs/toolpath-core@0.25.0
+
 ## 0.24.0
 
 ### Patch Changes

@@ -230,6 +230,44 @@ describe('GeometryWorkerPool: overlapping builds and failures (sweep)', () => {
     await expect(run).rejects.toThrow('cannot clone reply');
   });
 
+  async function failWith(trigger: 'onerror' | 'onmessageerror', ev: unknown): Promise<Error> {
+    const w = manualWorker([]);
+    const pool = new GeometryWorkerPool(1, () => w);
+    const run = pool.buildStreaming([bareReq(0)], () => undefined);
+    await Promise.resolve();
+    w[trigger]?.(ev);
+    return run.then(
+      () => {
+        throw new Error('run resolved');
+      },
+      (e: Error) => e
+    );
+  }
+
+  it('an ErrorEvent-shaped worker error rejects with its message and location, and keeps the event as cause', async () => {
+    const ev = { type: 'error', message: 'Refused to create a worker', filename: 'blob:abc', lineno: 1 };
+    const e = await failWith('onerror', ev);
+    expect(e.message).toBe('Refused to create a worker (blob:abc:1)');
+    expect(e.cause).toBe(ev);
+  });
+
+  it('a plain error Event (CSP block, 404) rejects with a readable message, never [object Event]', async () => {
+    const ev = new Event('error');
+    const e = await failWith('onerror', ev);
+    expect(e.message).toBe('the browser gave no detail');
+    expect(e.cause).toBe(ev);
+  });
+
+  it('a messageerror Event is described the same way', async () => {
+    const e = await failWith('onmessageerror', new Event('messageerror'));
+    expect(e.message).toBe('the browser gave no detail');
+  });
+
+  it('a worker that reports a real Error rejects with that same Error', async () => {
+    const boom = new Error('kernel exploded');
+    expect(await failWith('onerror', boom)).toBe(boom);
+  });
+
   it("the response keeps the caller's request id, not the pool's wire id", async () => {
     const log: GeometryBuildRequest[] = [];
     const w = manualWorker(log);
@@ -282,5 +320,87 @@ describe('GeometryWorkerPool: overlapping builds and failures (sweep)', () => {
     expect(resolvePoolSize(Number.POSITIVE_INFINITY)).toBe(1);
     expect(resolvePoolSize(2.9)).toBe(1);
     expect(resolvePoolSize(3)).toBe(2);
+  });
+
+  describe('partial construction', () => {
+    function trackedWorker(log: string[], name: string): GeometryWorkerLike {
+      const w = syncWorker();
+      w.terminate = () => {
+        log.push(`terminate:${name}`);
+      };
+      return w;
+    }
+
+    it('terminates workers 0..k-1 and rethrows the original error when worker k fails to start', () => {
+      const log: string[] = [];
+      let calls = 0;
+      const boom = new Error('blob worker blocked');
+      expect(
+        () =>
+          new GeometryWorkerPool(4, () => {
+            calls++;
+            if (calls === 2) throw boom;
+            return trackedWorker(log, `w${calls}`);
+          })
+      ).toThrow(boom);
+      expect(calls).toBe(2);
+      expect(log).toEqual(['terminate:w1']);
+    });
+
+    it('terminates every earlier worker, in creation order, when the third one fails', () => {
+      const log: string[] = [];
+      let calls = 0;
+      expect(
+        () =>
+          new GeometryWorkerPool(5, () => {
+            calls++;
+            if (calls === 3) throw new Error('third');
+            return trackedWorker(log, `w${calls}`);
+          })
+      ).toThrow('third');
+      expect(log).toEqual(['terminate:w1', 'terminate:w2']);
+    });
+
+    it('a throwing terminate() neither hides the original error nor skips the other workers', () => {
+      const log: string[] = [];
+      let calls = 0;
+      expect(
+        () =>
+          new GeometryWorkerPool(4, () => {
+            calls++;
+            if (calls === 3) throw new Error('start failed');
+            const w = trackedWorker(log, `w${calls}`);
+            if (calls === 1) {
+              w.terminate = () => {
+                log.push('terminate:w1');
+                throw new Error('terminate failed');
+              };
+            }
+            return w;
+          })
+      ).toThrow('start failed');
+      expect(log).toEqual(['terminate:w1', 'terminate:w2']);
+    });
+
+    it('a first-worker failure terminates nothing and a fully built pool terminates only on dispose()', () => {
+      const log: string[] = [];
+      expect(
+        () =>
+          new GeometryWorkerPool(2, () => {
+            throw new Error('first');
+          })
+      ).toThrow('first');
+      expect(log).toEqual([]);
+      const pool = new GeometryWorkerPool(
+        2,
+        (() => {
+          let n = 0;
+          return () => trackedWorker(log, `w${++n}`);
+        })()
+      );
+      expect(log).toEqual([]);
+      pool.dispose();
+      expect(log).toEqual(['terminate:w1', 'terminate:w2']);
+    });
   });
 });
