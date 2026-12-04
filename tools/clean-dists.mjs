@@ -59,8 +59,38 @@ export function findLinks(p, lstat = fs.lstatSync, readdir = fs.readdirSync) {
 }
 
 /**
- * Plan and run the deletion. Returns 0 (done), 1 (a link or a non-directory was found: nothing deleted),
- * or 2 (refused: no root, or not this repository). Everything touching the disk is injectable.
+ * Re-check one planned dist right before it is deleted: `packages/`, the package dir and the dist must still be
+ * real directories (no link), and the dist must still resolve to `expected` (its real path at planning time).
+ * Returns a problem string, or null when it is safe. rmSync does not follow a link that IS the target, but it
+ * DOES resolve one in a parent path, so a parent swapped for a junction after planning would redirect it.
+ * This narrows that window to the gap between this check and the rm; only handle-based deletes could close it.
+ */
+export function recheck(dist, expected, { lstat = fs.lstatSync, realpath = fs.realpathSync.native } = {}) {
+  const pkgDir = path.dirname(dist);
+  for (const p of [path.dirname(pkgDir), pkgDir, dist]) {
+    let st;
+    try {
+      st = lstat(p);
+    } catch (e) {
+      return `${p} could not be checked (${e && e.code ? e.code : e})`;
+    }
+    if (st.isSymbolicLink()) return `${p} became a link`;
+    if (!st.isDirectory()) return `${p} is no longer a directory`;
+  }
+  let real;
+  try {
+    real = realpath(dist);
+  } catch (e) {
+    return `${dist} could not be resolved (${e && e.code ? e.code : e})`;
+  }
+  if (!samePath(real, expected)) return `${dist} now resolves to ${real}, not ${expected}`;
+  return null;
+}
+
+/**
+ * Plan and run the deletion. Returns 0 (done), 1 (a link or a non-directory was found: nothing deleted; or a
+ * planned dist changed before its turn: the remaining ones were not deleted), or 2 (refused: no root, or not
+ * this repository). Everything touching the disk is injectable.
  */
 export function main(
   argv,
@@ -71,6 +101,7 @@ export function main(
     lstat = fs.lstatSync,
     readdir = fs.readdirSync,
     rm = fs.rmSync,
+    realpath = fs.realpathSync.native,
     dirs = workspaceDirs,
     log = console.log,
     err = console.error
@@ -121,7 +152,7 @@ export function main(
         problems.push(...links.map((l) => `${l} is a link`));
         continue;
       }
-      targets.push(dist);
+      targets.push({ dist, expected: realpath(dist) });
     }
   }
   if (problems.length > 0) {
@@ -129,9 +160,20 @@ export function main(
     err('clean-dists: deleted nothing. Remove the link by hand after checking what it points to.');
     return 1;
   }
-  for (const t of targets) {
-    log(`clean-dists: ${dryRun ? 'would delete' : 'deleting'} ${t}`);
-    if (!dryRun) rm(t, { recursive: true });
+  for (const [i, { dist, expected }] of targets.entries()) {
+    if (dryRun) {
+      log(`clean-dists: would delete ${dist}`);
+      continue;
+    }
+    // Planning and deleting are separate passes: re-check right before each rm (see recheck).
+    const changed = recheck(dist, expected, { lstat, realpath });
+    if (changed !== null) {
+      err(`clean-dists: ${changed}; stopped before deleting it`);
+      err(`clean-dists: ${targets.length - i} planned dist(s) not deleted. Check what changed under packages/.`);
+      return 1;
+    }
+    log(`clean-dists: deleting ${dist}`);
+    rm(dist, { recursive: true });
   }
   log(`clean-dists: ${targets.length} dist${targets.length === 1 ? '' : 's'} ${dryRun ? 'to delete' : 'deleted'}`);
   return 0;

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { findLinks, findRoot, main, samePath, workspaceDirs } from './clean-dists.mjs';
+import { findLinks, findRoot, main, recheck, samePath, workspaceDirs } from './clean-dists.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const script = path.join(repoRoot, 'tools', 'clean-dists.mjs');
@@ -206,6 +206,103 @@ describe('clean-dists', () => {
     });
     expect(r.status).toBe(2);
     expect(r.errs).toBe('clean-dists: unknown option --force (expected --dry-run)');
+  });
+});
+
+// Planning and deleting are separate passes (#626 R2 P2-1): anything that changes in between stops the rest.
+describe('clean-dists: a change between planning and deletion', () => {
+  it('a package dir swapped for a junction after planning: stops, the target survives', () => {
+    const a = pkg('a');
+    const b = pkg('b');
+    const real = path.join(outside, 'pkg');
+    fs.mkdirSync(path.join(real, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(real, 'dist', 'index.js'), 'target');
+    const r = run([], {
+      rm: (p, o) => {
+        fs.rmSync(p, o);
+        if (p === path.join(a, 'dist')) {
+          // After a's dist is gone, b becomes a junction to `real` (rmSync would resolve it in the parent path).
+          fs.renameSync(b, path.join(outside, 'b-moved'));
+          link(real, b);
+        }
+      }
+    });
+    expect(r.status).toBe(1);
+    expect(exists(a, 'dist')).toBe(false);
+    expect(exists(real, 'dist', 'index.js')).toBe(true);
+    expect(r.errs).toBe(
+      [
+        `clean-dists: ${b} became a link; stopped before deleting it`,
+        'clean-dists: 1 planned dist(s) not deleted. Check what changed under packages/.'
+      ].join('\n')
+    );
+    expect(r.out).toBe(`clean-dists: deleting ${path.join(a, 'dist')}`);
+  });
+
+  it('a dist that resolves somewhere else at deletion time is not deleted, nor any after it', () => {
+    pkg('a');
+    pkg('b');
+    let moved = false;
+    const rmCalls = [];
+    const r = run([], {
+      realpath: (p) => (moved ? path.join(outside, 'elsewhere') : fs.realpathSync.native(p)),
+      rm: (p) => {
+        rmCalls.push(p);
+        moved = true;
+      }
+    });
+    expect(r.status).toBe(1);
+    expect(rmCalls).toEqual([path.join(root, 'packages', 'a', 'dist')]);
+    expect(r.errs).toContain(`now resolves to ${path.join(outside, 'elsewhere')}`);
+  });
+
+  it('recheck reports each kind of change, and null when nothing changed', () => {
+    const a = pkg('a');
+    const dist = path.join(a, 'dist');
+    const expected = fs.realpathSync.native(dist);
+    expect(recheck(dist, expected)).toBeNull();
+    const enoent = Object.assign(new Error('gone'), { code: 'ENOENT' });
+    const lstatFor = (bad, st) => (p) => (p === bad ? st() : fs.lstatSync(p));
+    const linkStat = () => ({ isSymbolicLink: () => true, isDirectory: () => false });
+    const fileStat = () => ({ isSymbolicLink: () => false, isDirectory: () => false });
+    expect(recheck(dist, expected, { lstat: lstatFor(path.join(root, 'packages'), linkStat) })).toBe(
+      `${path.join(root, 'packages')} became a link`
+    );
+    expect(recheck(dist, expected, { lstat: lstatFor(dist, fileStat) })).toBe(`${dist} is no longer a directory`);
+    expect(
+      recheck(dist, expected, {
+        lstat: lstatFor(dist, () => {
+          throw enoent;
+        })
+      })
+    ).toBe(`${dist} could not be checked (ENOENT)`);
+    expect(
+      recheck(dist, expected, {
+        realpath: () => {
+          throw enoent;
+        }
+      })
+    ).toBe(`${dist} could not be resolved (ENOENT)`);
+    expect(recheck(dist, path.join(outside, 'x'))).toBe(
+      `${dist} now resolves to ${expected}, not ${path.join(outside, 'x')}`
+    );
+  });
+});
+
+describe('clean-dists: lstat errors', () => {
+  it('an lstat error on a dist other than ENOENT throws, and nothing is deleted', () => {
+    const a = pkg('a');
+    const b = pkg('b');
+    const eacces = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    expect(() =>
+      run([], {
+        lstat: (p) => {
+          if (p === path.join(b, 'dist')) throw eacces;
+          return fs.lstatSync(p);
+        }
+      })
+    ).toThrow('EACCES: permission denied');
+    expect(exists(a, 'dist', 'index.js')).toBe(true);
   });
 });
 
