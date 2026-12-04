@@ -55,8 +55,11 @@ frequently reached-for ones:
 
 Emits (14): `ready`, `camera-change`, `parse-error`, `parse-cancelled`, `parse-progress`, `stage`,
 `build-complete`, `quality-fallback`, `machine-geometry-mismatch`, `machine-geometry-discovered`,
-`progress-presentation-changed`, `disclosure`, `renderer-unsupported`, `error`. The underlying handle is exposed for
-template refs (`ref.preview`); its `controls` reach the imperative surface — `getRenderStats()`
+`progress-presentation-changed`, `disclosure`, `renderer-unsupported`, `render-stats` (a frozen snapshot equal to
+`getRenderStats()`), `mapped-progress` (what `observeProgress` / `tickProgress` return), `error`. The props
+`progressStaleAfterMs` (ms; unset or `null` = no timer) and `progressClock` (`() => number`, default `Date.now`) run
+the stale tick for `progress`; both are read at setup and a bad value throws `RangeError`. The underlying handle is
+exposed for template refs, typed as `GcodePreviewExposed` (`ref<GcodePreviewExposed | null>`, then `ref.value?.preview`); its `controls` reach the imperative surface — `getRenderStats()`
 (render diagnostics), `pickSegment(ndcX, ndcY, threshold?)` (source-mapping / picking),
 `isColorModeAvailable(mode)`, and `capture(opts?)` (image `Blob`, also `handle.capture`). The handle
 `state` carries capability-aware UI data (`availableColorModes`, `hasRetractions`, `hasColorChanges`).

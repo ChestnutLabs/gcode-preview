@@ -35,7 +35,9 @@ the `svelte` export condition), not from the package index. The ~24-prop default
 `ready`, `camerachange`, `parseerror`, `parsecancelled`, `parseprogress`, `stage`, `buildcomplete`,
 `qualityfallback`, `machinegeometrymismatch`/`discovered`, `progresspresentationchanged`,
 `disclosure` (the text), `disclosures` (the same notices as `{ code, params }` records; Svelte's own event, so
-`disclosure` keeps its string detail), `rendererunsupported`, `error`. A `rendererunsupported` notice for a prop set at mount dispatches
+`disclosure` keeps its string detail), `rendererunsupported`, `renderstats` (a frozen snapshot equal to `getRenderStats()`), `mappedprogress` (what `observeProgress` / `tickProgress` return), `error`. The props `progressStaleAfterMs`
+(ms; unset or `null` = no timer) and `progressClock` (`() => number`, default `Date.now`) run the stale tick for
+`progress`; both are read at mount and a bad value throws `RangeError`. A `rendererunsupported` notice for a prop set at mount dispatches
 while the component mounts, so listen with an `on:rendererunsupported` directive in the parent template; a `$on`
 attached after `new GcodePreview({ target })` misses it. The full handle is exported as `preview` (`bind:this` then `.preview`); its
 `controls` reach the imperative surface — `getRenderStats()` (render diagnostics),

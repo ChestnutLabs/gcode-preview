@@ -22,6 +22,10 @@ const INIT_ONLY = new Set([
   'rendererOptions',
   'adjacentLayers',
   'tube',
+  // #614: the stale tick's threshold and clock are controller construction options (one interval, one time base);
+  // changing either mid-run would need a restart, so they are read once, as in the other adapters.
+  'progressStaleAfterMs',
+  'progressClock',
   // Read when `source` changes (and as the parse default at construction), deliberately NOT tracked: an inline
   // object must not re-parse an unchanged file (#435). Behavior pinned in tools/svelte-compat/shared/compat.mjs.
   'parseOptions'

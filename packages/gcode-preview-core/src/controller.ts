@@ -101,6 +101,16 @@ export type PreviewEvent =
   | { type: 'parse-cancelled' }
   | ({ type: 'parse-error' } & PreviewError)
   | {
+      /**
+       * A live-progress observation (or a stale tick) was mapped onto the toolpath (DD-006): the very
+       * {@link MappedProgress} that `observeProgress()` / `tickProgress()` return, fired from both, and from the
+       * opt-in internal stale tick ({@link PreviewControllerOptions.progressStaleAfterMs}). Not fired by
+       * `clearProgress()`; the overlay's hidden state arrives as `progress-presentation-changed`.
+       */
+      type: 'mapped-progress';
+      progress: MappedProgress;
+    }
+  | {
       /** File-discovered geometry NOT auto-applied because the consumer configured a
        *  volume (DD-005 consumer-wins precedence) — the host decides. */
       type: 'machine-geometry-discovered';
@@ -184,6 +194,42 @@ export interface PreviewControllerOptions {
   };
   /** Applied to every parse unless overridden per-call. */
   parseDefaults?: WireParseOptions;
+  /**
+   * Opt-in stale tick for live progress (DD-006 §5). Unset (or `null`): no timer exists and staleness is only
+   * recomputed when you call `tickProgress(now)`. A finite number >= 0 (ms): the mapper's `staleAfterMs`
+   * (default 10 000), and the controller runs ONE internal interval that calls the mapper's `tick` while
+   * observations are arriving, fires a `mapped-progress` event for each tick, and stops once the position is
+   * stale (the next observation restarts it). The interval is cleared by `clearProgress()`, a new `parse()`
+   * and `dispose()`. Anything else throws `RangeError` from {@link createPreviewController}.
+   */
+  progressStaleAfterMs?: number | null;
+  /**
+   * The clock the internal stale tick reads (ms), on the SAME time base as your observations' `timestampMs`.
+   * Default `Date.now`. Pass `() => performance.now()` if you stamp observations that way. On the first
+   * observation after the tick would start, a clock that disagrees with the observation (it reads more than
+   * 5 s behind it, or more than a day ahead) keeps the tick off and records a `progress-clock-mismatch`
+   * disclosure in `state.disclosures`, rather than reporting everything stale (or never stale). `null` is the
+   * default. Anything but a function throws `RangeError`.
+   */
+  progressClock?: (() => number) | null;
+}
+
+/** An observation may lead the tick clock by this much (ms) before the clocks are judged to differ. */
+const PROGRESS_CLOCK_SKEW_MS = 5000;
+/** An observation older than this (ms) on the tick clock is judged to be on another time base. */
+const PROGRESS_CLOCK_MAX_AGE_MS = 86_400_000;
+
+/** The progress options the controller takes itself, checked up front like the renderer ones. `null` is unset. */
+function checkProgressOptions(o: PreviewControllerOptions): void {
+  const stale = o.progressStaleAfterMs;
+  // `Number.isFinite` is false for a string or an object, so no separate typeof check is needed.
+  if (stale != null && !(Number.isFinite(stale) && stale >= 0)) {
+    throw new RangeError(`progressStaleAfterMs must be a finite number >= 0 (got ${String(stale)})`);
+  }
+  const clock = o.progressClock;
+  if (clock != null && typeof clock !== 'function') {
+    throw new RangeError(`progressClock must be a function returning milliseconds (got ${String(clock)})`);
+  }
 }
 
 /** `parse()` never rejects from prop/event-driven flows (DD-007 §6): inspect the outcome. */
@@ -594,6 +640,14 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
   let timeAxis: ToolpathTime | null = null;
   let lastMachine: MachineGeometry | undefined;
   let mapper: ProgressMapper | null = null;
+  checkProgressOptions(options);
+  const progressStaleAfterMs: number | undefined = options.progressStaleAfterMs ?? undefined;
+  const progressClock: () => number = options.progressClock ?? Date.now;
+  // The one internal stale-tick interval (opt-in; null when off, stopped or never started).
+  let progressTimer: ReturnType<typeof setInterval> | null = null;
+  let progressEpoch = 0;
+  // Set while the tick clock disagrees with the observations' timestamps (see progressClock): kept in state.
+  let clockMismatch: { record: DisclosureRecord; sentence: string } | null = null;
   // The consumer's requested colour mode, kept so a `filament` request (colour by the file's own filament
   // colours) can be resolved against the parse metadata as each file loads (DD-024 flash fix).
   // Validated up front (a bad `range` / `only` throws a RangeError here), so no renderer ever gets it.
@@ -661,9 +715,11 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
         disclosures.push({ code: 'decimated', params: { every: e.decimationApplied, segments: e.segments } });
       }
       if (skipped > 0) disclosures.push({ code: 'non-finite-skipped', params: { count: skipped } });
+      if (clockMismatch !== null) disclosures.push(clockMismatch.record);
+      const buildSentence = decimated !== '' && nonFinite !== '' ? `${decimated} ${nonFinite}` : decimated + nonFinite;
       mutate({
         activeQuality: e.quality,
-        disclosure: decimated !== '' && nonFinite !== '' ? `${decimated} ${nonFinite}` : decimated + nonFinite,
+        disclosure: clockMismatch === null ? buildSentence : joinSentences(buildSentence, clockMismatch.sentence),
         disclosures
       });
     } else if (e.type === 'qualityFallback') {
@@ -674,6 +730,66 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
       mutate({ error: { code: e.code, message: e.message } });
     }
     emit(e);
+  }
+
+  const joinSentences = (a: string, b: string): string => (a === '' ? b : `${a} ${b}`);
+
+  function stopProgressTick(): void {
+    if (progressTimer !== null) {
+      clearInterval(progressTimer);
+      progressTimer = null;
+    }
+  }
+
+  /** Remove the clock-mismatch disclosure from state (the tick stopped, restarted fine, or the file changed). */
+  function dropClockMismatch(): void {
+    if (clockMismatch === null) return;
+    const dropped = clockMismatch;
+    clockMismatch = null;
+    mutate({
+      disclosures: snapshot.disclosures.filter((r) => r !== dropped.record),
+      disclosure:
+        snapshot.disclosure === dropped.sentence ? '' : snapshot.disclosure.replace(` ${dropped.sentence}`, '')
+    });
+  }
+
+  /** Hand a mapped position to the overlay and to listeners (observe, tick and the internal tick all end here). */
+  function publishProgress(mapped: MappedProgress): void {
+    renderer?.setProgress(mapped);
+    emit({ type: 'mapped-progress', progress: mapped });
+  }
+
+  /**
+   * After an observation: start the internal stale tick (once) when it is opted into. The clock is checked
+   * against this observation first; a mismatch keeps the tick off and records a disclosure instead.
+   */
+  function startProgressTick(obs: ProgressObservation, owner: ProgressMapper): void {
+    // (observeProgress returns before this when a listener disposed the controller.)
+    if (progressStaleAfterMs === undefined || progressTimer !== null) return;
+    const skew = progressClock() - obs.timestampMs;
+    if (!(skew >= -PROGRESS_CLOCK_SKEW_MS && skew <= PROGRESS_CLOCK_MAX_AGE_MS)) {
+      if (clockMismatch === null) {
+        const off = Number.isFinite(skew) ? Math.round(skew) : 'unknown';
+        const sentence =
+          `Progress timestamps are not on the progressClock time base (clock minus timestamp: ${off} ms); ` +
+          'the automatic stale tick is off.';
+        clockMismatch = { record: { code: 'progress-clock-mismatch', params: { skewMs: off } }, sentence };
+        mutate({
+          disclosures: [...snapshot.disclosures, clockMismatch.record],
+          disclosure: joinSentences(snapshot.disclosure, sentence)
+        });
+      }
+      return;
+    }
+    dropClockMismatch();
+    const period = Math.min(1000, Math.max(250, progressStaleAfterMs / 4));
+    // Bound to the mapper it started on. Every place that replaces or drops the mapper (parse() before it
+    // swaps, dispose()) stops the tick first, so the timer never outlives `owner` and needs no identity check.
+    progressTimer = setInterval(() => {
+      const mapped = owner.tick(progressClock());
+      publishProgress(mapped);
+      if (mapped.stale && owner.tick(progressClock()).stale) stopProgressTick();
+    }, period);
   }
 
   function disposeRenderer(): void {
@@ -847,6 +963,8 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
       if (gen !== parseGen || disposed) return { ok: false, cancelled: true };
     }
     mutate({ parsing: true, parseProgress: null, error: null });
+    stopProgressTick();
+    dropClockMismatch();
     const bytes = inputSize(input);
     emit({ type: 'parse-started', bytes });
     // Everything after parse-started runs inside the try: a synchronous throw (a null input, a hostile
@@ -866,7 +984,16 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
       lastIR = result.ir;
       lastMetadata = result.metadata;
       lastMachine = result.metadata?.machine;
-      mapper = createProgressMapper(result.ir, { fileSizeBytes: bytes });
+      // An observation that arrived during this parse started a tick bound to the OLD mapper. Stop it before
+      // the swap: left running it would keep ticking the old mapper, and the first observation on the new
+      // mapper would find a timer and not start one.
+      stopProgressTick();
+      mapper = createProgressMapper(
+        result.ir,
+        progressStaleAfterMs === undefined
+          ? { fileSizeBytes: bytes }
+          : { fileSizeBytes: bytes, staleAfterMs: progressStaleAfterMs }
+      );
       // Time axis (#181): prefer the slicer's own estimate (#183) for the total; the kinematic axis
       // always backs time-scrub. `hasUnknownFeedrate` means the kinematic total is a lower bound.
       timeAxis = computeToolpathTime(result.ir);
@@ -1092,6 +1219,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     if (disposed) return;
     disposed = true;
     session.cancel();
+    stopProgressTick();
     offProgress();
     offPartial();
     session.dispose();
@@ -1110,17 +1238,28 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     cancel: () => session.cancel(),
     observeProgress: (obs) => {
       if (mapper === null) return null;
+      const epoch = progressEpoch;
       const mapped = mapper.observe(obs);
-      renderer?.setProgress(mapped);
+      publishProgress(mapped);
+      // A listener can dispose() synchronously (a Web Component calling el.remove()); dispose() cleared the
+      // mapper and stopped the tick, so starting one now would leave an orphan timer.
+      if (disposed || epoch !== progressEpoch) return mapped;
+      // A running tick has no clock to check a stamp-less observation against, and the mapper stops going
+      // stale without a timestamp: end the tick (a later valid observation restarts it).
+      if (!Number.isFinite(obs.timestampMs)) stopProgressTick();
+      startProgressTick(obs, mapper);
       return mapped;
     },
     tickProgress: (nowMs) => {
       if (mapper === null) return null;
       const mapped = mapper.tick(nowMs);
-      renderer?.setProgress(mapped);
+      publishProgress(mapped);
       return mapped;
     },
     clearProgress: () => {
+      stopProgressTick();
+      progressEpoch++;
+      dropClockMismatch();
       mapper?.reset();
       renderer?.setProgress(null);
       mutate({ presentation: 'hidden' });

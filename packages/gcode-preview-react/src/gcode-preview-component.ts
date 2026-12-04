@@ -29,6 +29,7 @@ import type {
   PreparationStage,
   QualityMode,
   QualityPolicy,
+  RenderStats,
   Theme,
   TubeOptions
 } from '@chestnutlabs/gcode-renderer-three';
@@ -36,6 +37,7 @@ import type {
   DisclosureRecord,
   FeatureRoleValue,
   MachineGeometry,
+  MappedProgress,
   ProgressObservation
 } from '@chestnutlabs/toolpath-core';
 import type { WireParseOptions, WorkerLike } from '@chestnutlabs/gcode-parser';
@@ -113,6 +115,11 @@ export interface GcodePreviewProps {
   hiddenFeatureRoles?: FeatureRoleValue[];
   /** DD-006 live progress observation; null hides the overlay. */
   progress?: ProgressObservation | null;
+  /** DD-006 §5 (#614): opt-in stale tick. Staleness threshold in ms (finite, >= 0); the controller then runs ONE
+   *  internal interval while observations arrive. Unset/null: no timer. Construction-only. */
+  progressStaleAfterMs?: number | null;
+  /** The clock the stale tick reads, on the same time base as `progress.timestampMs` (default `Date.now`). Construction-only. */
+  progressClock?: (() => number) | null;
   /** Worker factory escape hatch (DD-005 slim/custom entries; D2). */
   createWorker?: () => WorkerLike;
   /** Advanced/test renderer injectables (pass-throughs of the renderer contract). */
@@ -151,6 +158,10 @@ export interface GcodePreviewProps {
   onMachineGeometryMismatch?: (message: string) => void;
   onMachineGeometryDiscovered?: (machine: MachineGeometry) => void;
   onProgressPresentationChanged?: (e: { mode: string; reason?: string }) => void;
+  /** #614: the render diagnostics snapshot after each build: a frozen snapshot equal to what `controls.getRenderStats()` returns. */
+  onRenderStats?: (stats: RenderStats) => void;
+  /** #614: a live-progress observation or stale tick mapped onto the toolpath (DD-006): equal to what `observeProgress`/`tickProgress` return. */
+  onMappedProgress?: (progress: MappedProgress) => void;
   /**
    * What the current build leaves out, after each build: the English `text` and the same disclosure as
    * structured `records` (#611; `{ code, params }`, for writing your own sentence). Both empty when the
@@ -187,7 +198,9 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
       adjacentLayers: props.adjacentLayers,
       ...props.rendererOptions
     },
-    parseDefaults: props.parseOptions
+    parseDefaults: props.parseOptions,
+    progressStaleAfterMs: props.progressStaleAfterMs,
+    progressClock: props.progressClock
   });
   useImperativeHandle(ref, () => preview, [preview]);
 
@@ -267,6 +280,12 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
           break;
         case 'machine-geometry-discovered':
           p.onMachineGeometryDiscovered?.(e.machine);
+          break;
+        case 'renderStats':
+          p.onRenderStats?.(e.stats);
+          break;
+        case 'mapped-progress':
+          p.onMappedProgress?.(e.progress);
           break;
         case 'error': {
           const { type: _type, ...error } = e;

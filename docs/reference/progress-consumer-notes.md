@@ -41,6 +41,10 @@ mapper.reset();
 renderer.setProgress(null);
 ```
 
+Through the preview component you can skip the `setInterval`: pass `progressStaleAfterMs` (and `progressClock`
+if you do not stamp observations with `Date.now()`), and listen for `mapped-progress` instead of reading the
+return values. See `docs/manual/adapters.md`.
+
 Listen for `progress-presentation-changed` to surface *why* an overlay degraded ("position hidden:
 file-mismatch") instead of leaving users guessing.
 

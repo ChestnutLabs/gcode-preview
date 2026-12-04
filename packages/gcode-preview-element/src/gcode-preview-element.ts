@@ -127,6 +127,8 @@ export class GcodePreviewElement extends HTMLElement {
   private lastScrubTime: number | null = null;
   private _progress: ProgressObservation | null = null;
   private _createWorker: (() => WorkerLike) | undefined;
+  private _progressStaleAfterMs: number | null = null;
+  private _progressClock: (() => number) | null = null;
   private _rendererOptions: ElementRendererOptions | undefined;
   private _cameraState: CameraState | null = null;
   /** Which roles the `hidden-feature-roles` attribute last hid, for prev→next diffing (DD-031 G3). */
@@ -198,6 +200,23 @@ export class GcodePreviewElement extends HTMLElement {
   }
   set createWorker(v: (() => WorkerLike) | undefined) {
     this._createWorker = v; // construction-only (a worker factory can't change mid-lifecycle)
+  }
+  /**
+   * Opt-in stale tick for `progress` (DD-006 §5, #614): the staleness threshold in ms. Property-only and
+   * construction-only (read at connect); `null`/unset = no timer. Invalid values throw `RangeError` at connect.
+   */
+  get progressStaleAfterMs(): number | null {
+    return this._progressStaleAfterMs;
+  }
+  set progressStaleAfterMs(v: number | null) {
+    this._progressStaleAfterMs = v;
+  }
+  /** The clock the stale tick reads, on the same time base as `progress.timestampMs` (default `Date.now`). Construction-only. */
+  get progressClock(): (() => number) | null {
+    return this._progressClock;
+  }
+  set progressClock(v: (() => number) | null) {
+    this._progressClock = v;
   }
   get rendererOptions(): ElementRendererOptions | undefined {
     return this._rendererOptions;
@@ -465,7 +484,9 @@ export class GcodePreviewElement extends HTMLElement {
         adjacentLayers: markupAdjacentLayers(this.getAttribute('adjacent-layers')),
         ...this._rendererOptions
       },
-      parseDefaults: this._parseOptions
+      parseDefaults: this._parseOptions,
+      progressStaleAfterMs: this._progressStaleAfterMs,
+      progressClock: this._progressClock
     });
     this.controller.onEvent((e) => this.reemit(e));
     this.controller.bindCanvas(canvas);
@@ -739,6 +760,13 @@ export class GcodePreviewElement extends HTMLElement {
         break;
       case 'machine-geometry-discovered':
         emit('machine-geometry-discovered', { machine: e.machine });
+        break;
+      case 'renderStats':
+        // #614: the renderer's frozen snapshot, passed on as it is (no identity promise to the listener).
+        emit('render-stats', { stats: e.stats });
+        break;
+      case 'mapped-progress':
+        emit('mapped-progress', { progress: e.progress });
         break;
       case 'error': {
         const { type: _type, ...error } = e;

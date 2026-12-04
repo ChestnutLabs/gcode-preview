@@ -34,7 +34,10 @@ Brim; gate on `capabilities.featureRoles`), `progress` (DD-006 observation), `cr
 matching callbacks (`onReady`, `onCameraChange`, `onParseError`, `onParseCancelled`,
 `onParseProgress`, `onStage`, `onBuildComplete`, `onQualityFallback`,
 `onMachineGeometryMismatch`/`Discovered`, `onProgressPresentationChanged`, `onDisclosure` (text, then the same notices as `{ code, params }` records),
-`onRendererUnsupported`, `onError`). The full handle is reachable via `ref`; its `controls` reach the imperative surface —
+`onRendererUnsupported`, `onRenderStats` (a frozen snapshot equal to `getRenderStats()`), `onMappedProgress` (what
+`observeProgress` / `tickProgress` return), `onError`). `progressStaleAfterMs` (ms; unset or `null` = no timer) and
+`progressClock` (`() => number`, default `Date.now`) run the stale tick for `progress` for you; both are read at
+mount and a bad value throws `RangeError`. The full handle (`GcodePreviewHandle`, the type of `ref`) is reachable via `ref`; its `controls` reach the imperative surface —
 `getRenderStats()` (render diagnostics), `pickSegment(ndcX, ndcY, threshold?)` (source-mapping /
 picking), `isColorModeAvailable(mode)`, and `capture(opts?)` (image `Blob`, also `handle.capture`).
 The handle `state` carries capability-aware UI data (`availableColorModes`, `hasRetractions`,
