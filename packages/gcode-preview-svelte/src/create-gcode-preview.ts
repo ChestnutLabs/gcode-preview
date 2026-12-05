@@ -15,6 +15,7 @@ import {
   type CaptureOptions,
   type GcodePreviewControls,
   type GcodePreviewState,
+  type ParseInput,
   type ParseOutcome,
   type PreviewControllerOptions,
   type PreviewEvent,
@@ -25,6 +26,7 @@ import {
 export type {
   GcodePreviewControls,
   GcodePreviewState,
+  ParseInput,
   ParseOutcome,
   PreviewError,
   PreviewEvent,
@@ -53,7 +55,7 @@ export interface SvelteGcodePreview {
   state: ReadableState;
   /** Canvas binding as a Svelte action: `<canvas use:preview.canvas />`. */
   canvas(el: HTMLCanvasElement): CanvasActionResult;
-  parse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome>;
+  parse(input: ParseInput, opts?: WireParseOptions): Promise<ParseOutcome>;
   cancel(): void;
   observeProgress(obs: ProgressObservation): MappedProgress | null;
   tickProgress(nowMs: number): MappedProgress | null;

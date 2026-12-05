@@ -33,6 +33,7 @@ import type {
   ProgressObservation
 } from '@chestnutlabs/toolpath-core';
 import type { WireParseOptions, WorkerLike } from '@chestnutlabs/gcode-parser';
+import type { ParseInput } from '@chestnutlabs/gcode-preview-core';
 import {
   useGcodePreview,
   type GcodePreviewHandle,
@@ -42,7 +43,7 @@ import {
   type UseGcodePreviewOptions
 } from './use-gcode-preview.js';
 
-export type GcodePreviewSource = Uint8Array | ArrayBuffer | File | null;
+export type GcodePreviewSource = ParseInput | null;
 
 /**
  * What `<GcodePreview>` exposes to a template ref (#614): `ref<GcodePreviewExposed | null>` then
@@ -59,7 +60,7 @@ export const GcodePreview = defineComponent({
   name: 'GcodePreview',
   props: {
     /** The one required-in-practice prop: bytes/File to parse. Changing it re-parses. */
-    source: { type: [Object, Uint8Array, ArrayBuffer, File] as PropType<GcodePreviewSource>, default: null },
+    source: { type: [Object, Uint8Array, ArrayBuffer, Blob] as PropType<GcodePreviewSource>, default: null },
     parseOptions: { type: Object as PropType<WireParseOptions>, default: undefined },
     /**
      * #613: the plate of a multi-plate container (`.gcode.3mf`) to show, an index into `state.plates.list`. Set

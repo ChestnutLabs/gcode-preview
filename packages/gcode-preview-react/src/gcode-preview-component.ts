@@ -41,6 +41,7 @@ import type {
   ProgressObservation
 } from '@chestnutlabs/toolpath-core';
 import type { WireParseOptions, WorkerLike } from '@chestnutlabs/gcode-parser';
+import type { ParseInput } from '@chestnutlabs/gcode-preview-core';
 import {
   useGcodePreview,
   type GcodePreviewHandle,
@@ -54,7 +55,7 @@ import { readLiveState } from './live-state.js';
 /** The perspective lens every renderer starts with, in degrees (#520: a mount value of 50 asks for nothing). */
 const DEFAULT_LENS = 50;
 
-export type GcodePreviewSource = Uint8Array | ArrayBuffer | File | null;
+export type GcodePreviewSource = ParseInput | null;
 
 export interface GcodePreviewProps {
   /** The one prop needed in practice: bytes/File to parse. Changing it re-parses. */

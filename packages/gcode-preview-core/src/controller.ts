@@ -122,7 +122,7 @@ export interface PreviewControllerOptions {
   /** Custom worker factory (DD-005 slim/custom entries). Default: the batteries worker. */
   createWorker?: SessionOptions['worker'];
   /**
-   * What `controls.selectPlate(n)` re-parses (#613). A `File` source is always kept (a handle, no copy). Bytes
+   * What `controls.selectPlate(n)` re-parses (#613). A `Blob` (or `File`) source is always kept (a handle, no copy). Bytes
    * (`Uint8Array` / `ArrayBuffer`) are handed to the worker and detached, so they are kept only on request:
    * `'copy'` keeps one private copy of each byte source (it holds the file's size in memory until the next
    * parse). Unset, `selectPlate` on a byte source resolves `E_NO_RETAINED_SOURCE`.
@@ -241,6 +241,12 @@ function checkProgressOptions(o: PreviewControllerOptions): void {
 }
 
 /** `parse()` never rejects from prop/event-driven flows (DD-007 §6): inspect the outcome. */
+/**
+ * What `parse()` (and a component's `source`) accepts: bytes, which the worker takes over and detaches, or a
+ * `Blob` (a `File` is one), which is a handle that stays usable and that `selectPlate` keeps.
+ */
+export type ParseInput = Uint8Array | ArrayBuffer | Blob;
+
 export type ParseOutcome =
   | { ok: true; result: ParseResult }
   | { ok: false; cancelled: true }
@@ -376,7 +382,7 @@ export interface GcodePreviewControls {
    * Show another plate of the loaded multi-plate container (`.gcode.3mf`) without re-sending the file (#613):
    * re-parses the retained source with the last parse options and `plate: n` (an index into
    * `state.plates.list`). It goes through the same last-wins path as `parse()`, so a newer call supersedes
-   * it (`{ ok: false, cancelled: true }`), and it costs one plate parse. A `File` source is kept
+   * it (`{ ok: false, cancelled: true }`), and it costs one plate parse. A `Blob` (or `File`) source is kept
    * automatically; a byte source only with the controller option `retainSource: 'copy'`. With nothing kept
    * it resolves `{ ok: false, error: { code: 'E_NO_RETAINED_SOURCE' } }` and changes nothing. Throws
    * `RangeError` at once for anything but a whole number >= 0.
@@ -500,7 +506,7 @@ export interface PreviewController {
    * `parse-cancelled` (even if it failed or finished first) and resolves `{ ok: false, cancelled: true }`;
    * a superseded call that never started (it was waiting on the running parse) emits no event.
    */
-  parse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome>;
+  parse(input: ParseInput, opts?: WireParseOptions): Promise<ParseOutcome>;
   cancel(): void;
   /** DD-006: map one observation and drive the overlay. Null before a successful parse. */
   observeProgress(obs: ProgressObservation): MappedProgress | null;
@@ -547,13 +553,13 @@ const INITIAL_STATE: GcodePreviewState = {
 };
 
 /**
- * The input's size for `parse-started`: a File's `size`, else `byteLength`; 0 when there is none or reading it
+ * The input's size for `parse-started`: a Blob's (File's) `size`, else `byteLength`; 0 when there is none or reading it
  * throws (a null input, a hostile getter). Never throws, so it can run before the parse's try.
  */
 function inputSize(input: unknown): number {
   try {
     const n =
-      typeof File !== 'undefined' && input instanceof File
+      typeof Blob !== 'undefined' && input instanceof Blob
         ? input.size
         : (input as { byteLength?: unknown }).byteLength;
     return typeof n === 'number' ? n : 0;
@@ -975,13 +981,13 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
 
   // #613: what selectPlate re-parses. A File is a handle (free to keep); bytes are kept only as an opt-in private
   // copy (`retainSource: 'copy'`), because the worker takes the caller's buffer. The last parse options always.
-  let retained: File | Uint8Array | null = null;
+  let retained: Blob | Uint8Array | null = null;
   let lastParseOpts: WireParseOptions | undefined;
 
-  function parse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome> {
+  function parse(input: ParseInput, opts?: WireParseOptions): Promise<ParseOutcome> {
     if (!disposed) {
       lastParseOpts = opts;
-      if (typeof File !== 'undefined' && input instanceof File) retained = input;
+      if (typeof Blob !== 'undefined' && input instanceof Blob) retained = input;
       else if (options.retainSource === 'copy' && (input instanceof Uint8Array || input instanceof ArrayBuffer)) {
         // An already-used (detached) buffer cannot be copied: keep nothing and let runParse report E_POST_FAILED.
         try {
@@ -1014,7 +1020,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     return runParse(source instanceof Uint8Array ? source.slice() : source, lastParseOpts);
   }
 
-  async function runParse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome> {
+  async function runParse(input: ParseInput, opts?: WireParseOptions): Promise<ParseOutcome> {
     if (disposed) return { ok: false, error: { code: 'E_DISPOSED', message: 'preview disposed' } };
     const gen = ++parseGen;
     // Set before the wait below: a parse started while another is still settling (a parse-complete handler
@@ -1038,10 +1044,25 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     let run: Promise<ParseResult> | null = null;
     try {
       if (typeof input !== 'object' || input === null) {
-        throw new TypeError(`parse input must be a Uint8Array, ArrayBuffer or File (got ${String(input)})`);
+        throw new TypeError(`parse input must be a Uint8Array, ArrayBuffer or Blob (got ${String(input)})`);
       }
       const wire = { ...options.parseDefaults, ...opts };
-      run = session.parse(input instanceof ArrayBuffer ? toBytes(input) : input, wire);
+      let toSend: Uint8Array | Blob;
+      if (!(input instanceof ArrayBuffer)) toSend = input;
+      else {
+        // An already-used (detached) buffer cannot be viewed: report it as the post failure it is, as for a Uint8Array.
+        try {
+          toSend = toBytes(input);
+        } catch (cause) {
+          throw new ParseSessionError(
+            'E_POST_FAILED',
+            `could not send the parse to the worker: ${cause instanceof Error ? cause.message : String(cause)}`,
+            undefined,
+            { cause }
+          );
+        }
+      }
+      run = session.parse(toSend, wire);
       activeParse = run;
       const result = await run;
       // #529: a newer parse() was issued while this one ran (its cancel can lose the race to completion).

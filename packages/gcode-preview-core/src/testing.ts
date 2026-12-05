@@ -891,6 +891,31 @@ export function runBehavioralSuite(name: string, api: TestApi, rawHarness: Adapt
       await a.dispose();
     });
 
+    it('a plain Blob is accepted as parse input and completes', async () => {
+      const a = await harness.create();
+      const log = parseLog(a);
+      await a.parse(new Blob([new Uint8Array(1_000)]) as unknown as Uint8Array);
+      await a.settle();
+      expect(log.join(',')).toBe('parse-started,parse-complete');
+      expect(a.getState().summary).toMatchObject({ segments: 12, layers: 2, complete: true });
+      await a.dispose();
+    });
+
+    it('an already-used (detached) ArrayBuffer fails that parse with E_POST_FAILED only: the next one completes', async () => {
+      const a = await harness.create();
+      const log = parseLog(a);
+      const used = new ArrayBuffer(1_000);
+      structuredClone(used, { transfer: [used] }); // detaches `used`, as handing it to a worker once would
+      await a.parse(used as unknown as Uint8Array);
+      await a.settle();
+      await a.parse(new Uint8Array(1_000));
+      await a.settle();
+      expect(log.join(',')).toBe('parse-started,parse-error:E_POST_FAILED,parse-started,parse-complete');
+      expect(a.getState().parsing).toBe(false);
+      expect(a.getState().error).toBeNull();
+      await a.dispose();
+    });
+
     it('a parse error keeps the original error on cause: in state, on the event and in the outcome (#589)', async () => {
       const a = await harness.create();
       const original = new Error('hostile getter');

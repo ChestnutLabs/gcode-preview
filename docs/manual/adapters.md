@@ -116,8 +116,8 @@ A `Uint8Array` or `ArrayBuffer` given as `source` (or to `controls.parse`) is ha
 worker without copying, so that buffer is empty afterwards. In every adapter, changing `parseOptions`
 alone does not re-parse: the next parse uses the current `parseOptions`. To parse the same file again,
 set a new `source` that is a fresh copy (`bytes.slice()`), or call `controls.parse(bytes.slice(), opts)`.
-Passing the already-used buffer fails with `E_POST_FAILED`, and the preview keeps working. A `File`
-source can be re-parsed as-is.
+Passing the already-used buffer (a `Uint8Array` or an `ArrayBuffer`) fails with `E_POST_FAILED`, and the preview
+keeps working. A `Blob` or `File` source can be re-parsed as-is.
 
 **Switching plates without sending the file again.** A `.gcode.3mf` holds one G-code payload per plate and
 the preview shows one at a time. After the file loads, `state.plates` lists them (`{ list, parsed }`, `null`
@@ -132,8 +132,8 @@ only offer a picker when `state.plates` is not `null`.
 
 What is kept depends on the source:
 
-- A **`File`** is kept automatically. It is a handle, so this costs no memory, and it is the recommended
-  way to feed a multi-plate file.
+- A **`Blob`** (a `File` is one) is kept automatically. It is a handle, so this costs no memory, and it is the
+  recommended way to feed a multi-plate file.
 - **Bytes** (`Uint8Array` / `ArrayBuffer`) are handed to the worker, so the preview keeps one only when you ask:
   `retainSource: 'copy'` (the `retainSource` prop, the `retain-source="copy"` attribute, or the controller
   option) keeps one private copy for as long as it is the latest source, which holds the file's size in

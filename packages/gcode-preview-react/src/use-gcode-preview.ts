@@ -17,6 +17,7 @@ import {
   type CaptureOptions,
   type GcodePreviewControls,
   type GcodePreviewState,
+  type ParseInput,
   type ParseOutcome,
   type PreviewController,
   type PreviewControllerOptions,
@@ -29,6 +30,7 @@ import { registerLiveState } from './live-state.js';
 export type {
   GcodePreviewControls,
   GcodePreviewState,
+  ParseInput,
   ParseOutcome,
   PreviewError,
   PreviewEvent,
@@ -43,7 +45,7 @@ export type UseGcodePreviewOptions = PreviewControllerOptions;
 export interface GcodePreviewHandle {
   /** Attach as `<canvas ref={preview.canvasRef} />`; null detaches safely. */
   canvasRef: (el: HTMLCanvasElement | null) => void;
-  parse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome>;
+  parse(input: ParseInput, opts?: WireParseOptions): Promise<ParseOutcome>;
   cancel(): void;
   observeProgress(obs: ProgressObservation): MappedProgress | null;
   tickProgress(nowMs: number): MappedProgress | null;
