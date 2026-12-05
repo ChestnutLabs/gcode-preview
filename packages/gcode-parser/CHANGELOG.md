@@ -1,5 +1,29 @@
 # @chestnutlabs/gcode-parser
 
+## 0.26.0
+
+### Minor Changes
+
+- [#640](https://github.com/ChestnutLabs/gcode-preview/pull/640) [`ab8d671`](https://github.com/ChestnutLabs/gcode-preview/commit/ab8d6717a00c0f241a9353f20b02cad048e28892) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Parse warnings can carry `params`: the numbers and names in their message, so you can write your own (for example, translated) text without parsing the English `message`. Five codes have them: `canned-cycle-repeat-limit` (`l`, `limit`, `left`, `repeats`), `unsupported-command` (`command`), `pen-state-conflict` (`trigger`), `line-too-long` (`length`, `limit`) and `layers-partially-inferred` (`paths`). `WARNING_PARAM_KEYS` in `@chestnutlabs/toolpath-core` lists them. A code that repeats is still reported once: `params` describe its first occurrence, as `message` and `srcByte` already do. `params` is a new optional field, and warnings without it are unchanged. Code that deep-compares whole warning objects will see the extra key on these five codes.
+
+### Patch Changes
+
+- [#631](https://github.com/ChestnutLabs/gcode-preview/pull/631) [`19282cd`](https://github.com/ChestnutLabs/gcode-preview/commit/19282cd469fe9fe2f4633b9578f29039c8df5987) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - `parseInThread()` now releases its parse session on every exit, including when the parse rejects, is aborted, or `onProgress` throws. Before, nothing disposed the session it created.
+
+- [#633](https://github.com/ChestnutLabs/gcode-preview/pull/633) [`0627cad`](https://github.com/ChestnutLabs/gcode-preview/commit/0627cad935a318746efbe4d08d92c6795eb7fd6f) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - `PenOptions`, the type of `parseOptions.pen` for pen plotters, is now exported from `@chestnutlabs/gcode-parser`, so you can import it by name: `import type { PenOptions } from '@chestnutlabs/gcode-parser'`.
+
+- [#651](https://github.com/ChestnutLabs/gcode-preview/pull/651) [`26b2fb0`](https://github.com/ChestnutLabs/gcode-preview/commit/26b2fb09a8525504449534b3df6c708d7e7d5f0d) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Documents that `parseOptions.pen.z.downAtOrBelow` is always in millimetres, including for a `G20` (inch) file.
+
+  The threshold is compared with the converted Z, so a file that works in inches still needs the threshold in
+  millimetres: for a pen that is down at 0.05 in, pass `1.27`, not `0.05`. This release only adds the option's doc
+  comment, a line in the motion coverage page, and a test that pins this. Parsing behaviour is unchanged.
+
+- Updated dependencies [[`4a9686d`](https://github.com/ChestnutLabs/gcode-preview/commit/4a9686d7a0e167be74c29fa17da972fa62c10b4d), [`ab8d671`](https://github.com/ChestnutLabs/gcode-preview/commit/ab8d6717a00c0f241a9353f20b02cad048e28892)]:
+  - @chestnutlabs/toolpath-core@0.26.0
+  - @chestnutlabs/gcode-bgcode@0.26.0
+  - @chestnutlabs/gcode-containers@0.26.0
+  - @chestnutlabs/gcode-dialects@0.26.0
+
 ## 0.25.0
 
 ### Minor Changes

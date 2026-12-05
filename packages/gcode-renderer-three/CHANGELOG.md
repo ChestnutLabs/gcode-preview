@@ -1,5 +1,30 @@
 # @chestnutlabs/gcode-renderer-three
 
+## 0.26.0
+
+### Patch Changes
+
+- [#630](https://github.com/ChestnutLabs/gcode-preview/pull/630) [`597c44f`](https://github.com/ChestnutLabs/gcode-preview/commit/597c44f0b5bcf51c9f30987eed96da9fe2bfb67f) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - The `getRenderStats()` snapshot (and the `renderStats` event) is now deep-frozen.
+
+  Every caller of `getRenderStats()` is handed the same object for a build, so one caller changing it changed what the
+  others saw. The snapshot, its `disclosures` and `disclosureRecords` arrays, and each record and its `params` are now
+  frozen when the renderer builds them. In strict mode code (every ES module), writing to any of them throws a
+  `TypeError`; in sloppy-mode scripts the write is ignored. Reading is unchanged, and the object is still the same one
+  on each call. If you were editing the snapshot, copy it first (`structuredClone(stats)`).
+
+  The 2D renderer and the model viewer have no stats snapshot (`getRenderStats()` returns `null` in 2D), so nothing
+  changes there.
+
+- [#659](https://github.com/ChestnutLabs/gcode-preview/pull/659) [`2e22002`](https://github.com/ChestnutLabs/gcode-preview/commit/2e220024fea8747c9d906fff22edbb9c30fd985c) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - The `RenderStats` type now marks every field `readonly`, matching the snapshot, which is already frozen at runtime.
+
+  A write such as `stats.backend = '2d-canvas'` is now a compile error instead of a runtime `TypeError`. Code that only
+  reads the snapshot compiles as before: the snapshot still fits a mutable type, and `disclosures` and
+  `disclosureRecords` are still typed as ordinary arrays.
+
+- Updated dependencies [[`4a9686d`](https://github.com/ChestnutLabs/gcode-preview/commit/4a9686d7a0e167be74c29fa17da972fa62c10b4d), [`ab8d671`](https://github.com/ChestnutLabs/gcode-preview/commit/ab8d6717a00c0f241a9353f20b02cad048e28892)]:
+  - @chestnutlabs/toolpath-core@0.26.0
+  - @chestnutlabs/gcode-colors@0.26.0
+
 ## 0.25.0
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # @chestnutlabs/gcode-renderer-2d
 
+## 0.26.0
+
+### Patch Changes
+
+- Updated dependencies [[`4a9686d`](https://github.com/ChestnutLabs/gcode-preview/commit/4a9686d7a0e167be74c29fa17da972fa62c10b4d), [`ab8d671`](https://github.com/ChestnutLabs/gcode-preview/commit/ab8d6717a00c0f241a9353f20b02cad048e28892)]:
+  - @chestnutlabs/toolpath-core@0.26.0
+  - @chestnutlabs/gcode-colors@0.26.0
+
 ## 0.25.0
 
 ### Patch Changes

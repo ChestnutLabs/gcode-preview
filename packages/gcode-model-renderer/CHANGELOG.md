@@ -1,5 +1,39 @@
 # @chestnutlabs/gcode-model-renderer
 
+## 0.26.0
+
+### Minor Changes
+
+- [#645](https://github.com/ChestnutLabs/gcode-preview/pull/645) [`b14e163`](https://github.com/ChestnutLabs/gcode-preview/commit/b14e163279e0d413f19bbb5e290ca1faa636aa46) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - **Breaking (pre-1.0): `await setSource` now resolves an outcome; check `.ok`.** The model viewer's `controls.setSource` (and the React/Vue/Svelte `setSource` and the `<gcode-model-viewer>` method) resolves a `ModelLoadOutcome` and never rejects, like the toolpath `parse()`: `{ ok: true, result }` when the load wins, `{ ok: false, cancelled: true }` when a newer `setSource` replaced it or the viewer was disposed first (no event), and `{ ok: false, error: { code, message, cause? } }` on a failure. Before, it resolved the model info (even for a replaced load) and rejected on failure or after dispose. A call made before the canvas binds now settles with the right outcome. `ModelLoadOutcome` and `ModelPreviewError` are exported from the model renderer and every `/model` entry point. The engine-level `ModelViewer.setSource` is unchanged.
+
+### Patch Changes
+
+- [#657](https://github.com/ChestnutLabs/gcode-preview/pull/657) [`e9c85b4`](https://github.com/ChestnutLabs/gcode-preview/commit/e9c85b41141e0a5ef2aca6f24c0586a798ffc5ed) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - The model viewer's `autoFrameOnResize` option now has a declarative form on every adapter: a prop on the React, Vue (`:auto-frame-on-resize`) and Svelte `<ModelViewer>`, and an `auto-frame-on-resize` attribute (with an `autoFrameOnResize` property) on `<gcode-model-viewer>`, which had no way to set it before. The default is unchanged (`true`: the model is re-fitted when the canvas resizes, until the user moves the camera); `false` keeps the camera through resizes. It is read once, when the viewer mounts, so changing it later does nothing, and a `null` or unset value is the default. `MODEL_VIEWER_PROP_KEYS` in `@chestnutlabs/gcode-model-renderer/testing` gains `autoFrameOnResize`, so each adapter's surface test now requires it.
+
+- [#642](https://github.com/ChestnutLabs/gcode-preview/pull/642) [`f5b032d`](https://github.com/ChestnutLabs/gcode-preview/commit/f5b032d8286c41a8d13cd186ffaee6a362721aa9) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - `createModelPreviewController` now follows the SDK null rule when used directly, without an adapter. `null` for `background`, `theme`, `cameraFov`, `pixelRatio`, `showVolumeCage`, `cameraMode` or `autoFrameOnResize` at construction means the default, and `renderScope: null` means the whole source (it used to throw a `RangeError`). After construction, `setView`, `setCameraState`, `setBackground`, `setBuildVolumeCage`, `setTheme`, `setCameraFov`, `setPixelRatio` and `setInteractionQuality` ignore `null` and keep the current value. Before, `setView(null)` threw a `TypeError`, `setBackground(null)` turned the background white, `setBuildVolumeCage(null)` hid the cage, `setTheme(null)` reset the theme and `setInteractionQuality(null)` left it half off. `setBuildVolume(null)` and `setRenderScope(null)` are unchanged.
+
+- [#635](https://github.com/ChestnutLabs/gcode-preview/pull/635) [`14a9832`](https://github.com/ChestnutLabs/gcode-preview/commit/14a98324d2e548cd576bc5dd6e7854b9dda336c1) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Fix: the model viewer's `getState().loading` no longer stays `true` after `dispose()`.
+
+  Disposing the controller while a `setSource` load was still running (or waiting for a canvas) left `loading: true`
+  and `ready: false` for good, so a UI reading the state after teardown showed a spinner that never ended. `dispose()`
+  now ends the load state and tells state listeners once. Disposing an idle viewer notifies nobody and keeps its last
+  `ready` state. The `setSource` promise contract for superseded and disposed loads is a separate decision ([#607](https://github.com/ChestnutLabs/gcode-preview/issues/607)).
+
+- [#656](https://github.com/ChestnutLabs/gcode-preview/pull/656) [`80f3a9a`](https://github.com/ChestnutLabs/gcode-preview/commit/80f3a9a7527d900a4b9283f21b2435725be983a2) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - `runModelNullPropSuite` in `@chestnutlabs/gcode-model-renderer/testing` gains a controller-level case: calling each look setter on an adapter's `controls` with `null` or `undefined` keeps the current look. No runtime change.
+
+- [#638](https://github.com/ChestnutLabs/gcode-preview/pull/638) [`e12b97f`](https://github.com/ChestnutLabs/gcode-preview/commit/e12b97f159c7d7e204199b332115d787e713c17d) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - The model viewer (`/model`) now treats `null` props the way the toolpath viewer does, on all four adapters. A prop that is `null` when the viewer mounts means the default, and a prop set to `null` later keeps the current value. Before, `null` could throw (`cameraFov`, `pixelRatio`, `view`), paint a white backdrop (`background`), clear the whole look (`theme`), leave quality half-off (`interactionQuality`) or hide the cage (`showVolumeCage`). `buildVolume` and `renderScope` are unchanged: `null` removes the plate and shows the whole source.
+
+  `@chestnutlabs/gcode-model-renderer/testing` adds `runModelNullPropSuite` (each adapter runs it through its real component), `REQUIRED_MODEL_NULLABLE_PROPS`, `MODEL_NULLABLE_PROP_SETTERS`, `modelNullProps()` and `makeModelRecordingGL().backgroundHex()`.
+
+- [#660](https://github.com/ChestnutLabs/gcode-preview/pull/660) [`4b30183`](https://github.com/ChestnutLabs/gcode-preview/commit/4b301836e83634f8fab7860a0e4593da0862a21d) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - For an external harness author using the `/testing` subpaths: the `Matchers` your `expect` must satisfy now includes `toStrictEqual` (vitest and jest already have it); the model `autoFrameOnResize` case now fails a harness without `resize` instead of skipping; and `MountedComponent.setSource` accepts a `Blob`, which a new conformance case passes through the component's `source` prop.
+
+- [#643](https://github.com/ChestnutLabs/gcode-preview/pull/643) [`bc0be10`](https://github.com/ChestnutLabs/gcode-preview/commit/bc0be10a50760f9a5ba645770ae40db625b20dfc) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - `parse3mf` now picks a 3MF's primary model part with the same rule that `detectPreviewKind` uses (the conventional `3D/3dmodel.model`, then the `_rels/.rels` target, then the first `.model` part), so a file detected as a model always loads the part the detector named. Behavior is unchanged: the rule was already the same, and now one copy serves both.
+
+- Updated dependencies [[`597c44f`](https://github.com/ChestnutLabs/gcode-preview/commit/597c44f0b5bcf51c9f30987eed96da9fe2bfb67f), [`2e22002`](https://github.com/ChestnutLabs/gcode-preview/commit/2e220024fea8747c9d906fff22edbb9c30fd985c), [`4a9686d`](https://github.com/ChestnutLabs/gcode-preview/commit/4a9686d7a0e167be74c29fa17da972fa62c10b4d), [`ab8d671`](https://github.com/ChestnutLabs/gcode-preview/commit/ab8d6717a00c0f241a9353f20b02cad048e28892)]:
+  - @chestnutlabs/gcode-renderer-three@0.26.0
+  - @chestnutlabs/toolpath-core@0.26.0
+  - @chestnutlabs/gcode-containers@0.26.0
+
 ## 0.25.0
 
 ### Minor Changes
