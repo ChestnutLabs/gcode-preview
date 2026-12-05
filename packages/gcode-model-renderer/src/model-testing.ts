@@ -163,14 +163,23 @@ export interface ModelAdapterInstance {
   rebind?(): Promise<void> | void;
   /** Optional: what the last frame drew (see `makeModelRecordingGL().drawn`); the mount must use that recording GL. */
   drawn?(): { objects: number; background: string };
+  /**
+   * Optional: resize the bound canvas the way the adapter's observer would (the engine's `resize(width, height)`).
+   * Provide it to opt in to the `autoFrameOnResize` guard, together with the `autoFrameOnResize` create option.
+   */
+  resize?(width: number, height: number): void;
 }
 
 export interface ModelAdapterHarness {
   /**
    * Mount one model viewer bound to a fresh canvas, wired to the stub GL + stub controls. `pixelRatio`, when
    * given, is the adapter's own pixel-ratio option at mount (prop / option / element property).
+   * `autoFrameOnResize`, when given, is the adapter's own mount-time option for it (`null` = the default).
    */
-  create(opts?: { pixelRatio?: PixelRatioOption }): Promise<ModelAdapterInstance> | ModelAdapterInstance;
+  create(opts?: {
+    pixelRatio?: PixelRatioOption;
+    autoFrameOnResize?: boolean | null;
+  }): Promise<ModelAdapterInstance> | ModelAdapterInstance;
 }
 
 /**
@@ -289,6 +298,7 @@ export const MODEL_VIEWER_PROP_KEYS = [
   'background',
   'interactionQuality',
   'cameraMode',
+  'autoFrameOnResize',
   'renderScope',
   'limits',
   'filamentPalette',
@@ -404,6 +414,36 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
       expect(a.getState().placement).toBeNull();
       expect(a.getState().placementOffset).toBeNull();
       await a.dispose();
+    });
+
+    it('autoFrameOnResize: false keeps the camera through a resize; true, null and unset re-frame', async () => {
+      const poses = async (autoFrameOnResize: boolean | null | undefined) => {
+        const a = await harness.create(autoFrameOnResize === undefined ? {} : { autoFrameOnResize });
+        if (!a.resize) {
+          await a.dispose();
+          return null; // this adapter's harness does not opt in
+        }
+        a.resize(1200, 400);
+        await a.controls.setSource(makeStlModelSource());
+        await a.settle();
+        // JSON strings, so the portable matchers (`toBe`) compare poses by value.
+        const pose = (): string => JSON.stringify(a.controls.getCameraState()?.position) ?? 'none';
+        const before = pose();
+        a.resize(375, 700);
+        await a.settle();
+        const after = pose();
+        await a.dispose();
+        return { before, after };
+      };
+      const off = await poses(false);
+      if (off === null) return;
+      expect(off.before).not.toBe('none');
+      expect(off.after).toBe(off.before);
+      for (const v of [true, null, undefined]) {
+        const on = await poses(v);
+        expect(on!.before).not.toBe('none');
+        expect(on!.after).not.toBe(on!.before);
+      }
     });
 
     it('setCameraFov / setTheme reject invalid values synchronously, even before a source', async () => {

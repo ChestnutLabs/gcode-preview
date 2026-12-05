@@ -243,6 +243,20 @@ export class GcodeModelViewerElement extends HTMLElement {
     this.setAttribute('show-volume-cage', v ? 'true' : 'false');
   }
 
+  /**
+   * Re-frame the model when the canvas resizes, until the user moves the camera. Default `true`;
+   * `auto-frame-on-resize="false"` keeps the pose through resizes (any other value is the default).
+   * Construction-time only, like `camera-mode`: read when the element connects, ignored afterwards.
+   * Reflects the attribute.
+   */
+  get autoFrameOnResize(): boolean {
+    return this.getAttribute('auto-frame-on-resize') !== 'false';
+  }
+  set autoFrameOnResize(v: boolean | null) {
+    if (v == null) return; // null = keep the current state (default true at mount)
+    this.setAttribute('auto-frame-on-resize', v ? 'true' : 'false');
+  }
+
   // ---- handle passthrough (parity with the other adapters) ----
   get state(): ModelPreviewState {
     return this.requireController().getState();
@@ -290,6 +304,7 @@ export class GcodeModelViewerElement extends HTMLElement {
       ...(this._buildVolume !== null ? { buildVolume: this._buildVolume } : {}),
       ...(this._theme !== undefined ? { theme: this._theme } : {}),
       showVolumeCage: this.showVolumeCage,
+      autoFrameOnResize: this.autoFrameOnResize,
       ...(fov !== undefined ? { cameraFov: fov } : {}),
       ...(pixelRatio !== undefined ? { pixelRatio } : {}),
       ...(this._loaders ? { loaders: this._loaders } : {}),

@@ -54,6 +54,11 @@ export interface ModelViewerProps {
   interactionQuality?: 'off' | 'auto';
   /** Initial camera projection; default `'perspective'`. */
   cameraMode?: CameraMode;
+  /**
+   * Re-frame the model when the canvas resizes, until the user moves the camera. Default true; `false`
+   * keeps the pose through resizes. Mount-time only: changes after mount are ignored. null = default.
+   */
+  autoFrameOnResize?: boolean | null;
   /** Render only a subset: `{ plateId }` / `{ objectIds }` / `{ instanceFilter }`; null = whole source. */
   renderScope?: RenderScope | null;
   /** Source-model triangle / byte caps. */
@@ -92,6 +97,7 @@ function ModelViewerImpl(props: ModelViewerProps, ref: ForwardedRef<ModelViewerH
     background,
     interactionQuality,
     cameraMode,
+    autoFrameOnResize,
     renderScope,
     limits,
     filamentPalette,
@@ -110,6 +116,7 @@ function ModelViewerImpl(props: ModelViewerProps, ref: ForwardedRef<ModelViewerH
     ...(background !== undefined ? { background } : {}),
     ...(interactionQuality !== undefined ? { interactionQuality } : {}),
     ...(cameraMode !== undefined ? { cameraMode } : {}),
+    ...(autoFrameOnResize != null ? { autoFrameOnResize } : {}),
     ...(limits !== undefined ? { limits } : {}),
     ...(filamentPalette !== undefined ? { filamentPalette } : {}),
     ...(loaders !== undefined ? { loaders } : {}),

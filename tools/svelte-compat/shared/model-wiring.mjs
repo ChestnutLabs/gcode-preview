@@ -170,6 +170,29 @@ export function registerModelWiring({ describe, it, expect, beforeEach, svelte, 
       m.unmount();
     });
 
+    it('autoFrameOnResize is a construction option only: false/true reach the controller, null/unset are undefined, a later change does nothing', async () => {
+      const off = mountM({ autoFrameOnResize: false });
+      await settle();
+      expect(created[0].options.autoFrameOnResize).toBe(false);
+      expect(plain()).toEqual(['setBuildVolumeCage(true)']);
+      log.length = 0;
+      await off.set({ autoFrameOnResize: true });
+      await off.set({ autoFrameOnResize: null });
+      expect(log).toEqual([]);
+      expect(created).toHaveLength(1);
+      off.unmount();
+      const on = mountM({ autoFrameOnResize: true });
+      await settle();
+      expect(created[1].options.autoFrameOnResize).toBe(true);
+      on.unmount();
+      for (const [i, props] of [{ autoFrameOnResize: null }, {}].entries()) {
+        const m = mountM(props);
+        await settle();
+        expect(created[2 + i].options.autoFrameOnResize).toBeUndefined();
+        m.unmount();
+      }
+    });
+
     it('each runtime prop re-applies; cameraMode and the construction-only options do not', async () => {
       const m = mountM();
       await settle();

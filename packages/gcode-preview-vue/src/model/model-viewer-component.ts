@@ -44,6 +44,12 @@ export const ModelViewer = defineComponent({
     interactionQuality: { type: String as PropType<'off' | 'auto'>, default: undefined },
     /** Initial camera projection; default `'perspective'`. */
     cameraMode: { type: String as PropType<CameraMode>, default: undefined },
+    /**
+     * Re-frame the model when the canvas resizes, until the user moves the camera. Default true; `false`
+     * keeps the pose through resizes. Mount-time only: changes after mount are ignored. null/unset = default.
+     * (`default: undefined` stops Vue casting an absent Boolean prop to false.)
+     */
+    autoFrameOnResize: { type: Boolean as PropType<boolean | null>, default: undefined },
     /** Render only a subset: `{ plateId }` / `{ objectIds }` / `{ instanceFilter }`; null = whole source. */
     renderScope: { type: Object as PropType<RenderScope | null>, default: undefined },
     /** Source-model triangle / byte caps. */
@@ -86,6 +92,7 @@ export const ModelViewer = defineComponent({
       ...(props.background !== undefined ? { background: props.background } : {}),
       ...(props.interactionQuality !== undefined ? { interactionQuality: props.interactionQuality } : {}),
       ...(props.cameraMode !== undefined ? { cameraMode: props.cameraMode } : {}),
+      ...(props.autoFrameOnResize != null ? { autoFrameOnResize: props.autoFrameOnResize } : {}),
       ...(props.limits !== undefined ? { limits: props.limits } : {}),
       ...(props.filamentPalette !== undefined ? { filamentPalette: props.filamentPalette } : {}),
       ...(props.loaders !== undefined ? { loaders: props.loaders } : {}),

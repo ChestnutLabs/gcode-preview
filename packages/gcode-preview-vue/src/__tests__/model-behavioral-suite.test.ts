@@ -31,7 +31,8 @@ runModelBehavioralSuite(
         useModelViewer({
           createRenderer: gl.createRenderer,
           createControls: MODEL_STUB_CONTROLS,
-          ...(opts?.pixelRatio !== undefined ? { pixelRatio: opts.pixelRatio } : {})
+          ...(opts?.pixelRatio !== undefined ? { pixelRatio: opts.pixelRatio } : {}),
+          ...(opts?.autoFrameOnResize != null ? { autoFrameOnResize: opts.autoFrameOnResize } : {})
         })
       )!;
       viewer.canvasRef.value = canvas;
@@ -45,6 +46,7 @@ runModelBehavioralSuite(
         },
         settle,
         drawn: () => gl.drawn(),
+        resize: (w, h) => viewer.raw.viewer()!.resize(w, h),
         rebind: async () => {
           viewer.canvasRef.value = null;
           await nextTick();

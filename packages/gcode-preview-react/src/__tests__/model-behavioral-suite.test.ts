@@ -40,7 +40,8 @@ runModelBehavioralSuite(
       const options: UseModelViewerOptions = {
         createRenderer: gl.createRenderer,
         createControls: MODEL_STUB_CONTROLS,
-        ...(opts?.pixelRatio !== undefined ? { pixelRatio: opts.pixelRatio } : {})
+        ...(opts?.pixelRatio !== undefined ? { pixelRatio: opts.pixelRatio } : {}),
+        ...(opts?.autoFrameOnResize != null ? { autoFrameOnResize: opts.autoFrameOnResize } : {})
       };
       const host = document.createElement('div');
       document.body.appendChild(host);
@@ -63,6 +64,7 @@ runModelBehavioralSuite(
         },
         settle,
         drawn: () => gl.drawn(),
+        resize: (w, h) => latest().raw.viewer()!.resize(w, h),
         rebind: async () => {
           await act(async () => {
             latest().canvasRef(null);

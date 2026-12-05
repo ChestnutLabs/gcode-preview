@@ -20,9 +20,7 @@ const OPTION_PLUMBING: Record<keyof ModelPreviewControllerOptions, 'plumbed' | '
   onProgress: 'plumbed',
   createRenderer: 'plumbed',
   createControls: 'plumbed',
-  // Not a declarative prop or attribute (the controller default `true` applies); reachable via useModelViewer /
-  // createModelViewer. Exposing it on the components and <gcode-model-viewer> is a parity decision.
-  autoFrameOnResize: 'controller-only',
+  autoFrameOnResize: 'plumbed',
   buildVolume: 'plumbed',
   showVolumeCage: 'plumbed',
   theme: 'plumbed',
@@ -53,6 +51,6 @@ describe('every ModelViewer renderer option is plumbed through the adapters (key
       Object.entries(OPTION_PLUMBING)
         .filter(([, kind]) => kind === 'controller-only')
         .map(([key]) => key)
-    ).toEqual(['autoFrameOnResize']);
+    ).toEqual([]);
   });
 });
