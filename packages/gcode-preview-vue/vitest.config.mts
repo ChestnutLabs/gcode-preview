@@ -37,6 +37,7 @@ export default defineConfig({
     typecheck: { enabled: true, include: ['src/__tests__/**/*.test-d.ts'], tsconfig: './tsconfig.typecheck.json' },
     environment: 'node',
     setupFiles: ['./vitest.setup.ts'],
-    globals: false
+    globals: false,
+    testTimeout: 30000
   }
 });

@@ -21,12 +21,11 @@ function exportedNames(entry: string): string[] {
 }
 
 describe('element /model outcome types', () => {
-  // builds a full ts program; slow under load
   it('re-exports ModelLoadOutcome and ModelPreviewError', () => {
     const names = exportedNames(new URL('../model/index.ts', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
     expect(names).toContain('ModelLoadOutcome');
     expect(names).toContain('ModelPreviewError');
-  }, 30_000);
+  });
 
   it('the outcome shapes cover a win, a cancel and a failure', () => {
     const error: ModelPreviewError = { code: 'E_MODEL_PARSE', message: 'bad' };

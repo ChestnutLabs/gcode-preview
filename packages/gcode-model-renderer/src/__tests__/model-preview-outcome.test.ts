@@ -263,7 +263,6 @@ function stl(): Uint8Array {
 }
 
 describe('the package index exports the outcome types', () => {
-  // builds a full ts program; slow under load
   it('ModelLoadOutcome and ModelPreviewError are exported names of the entry point', () => {
     const entry = fileURLToPath(new URL('../index.ts', import.meta.url));
     const program = ts.createProgram([entry], {
@@ -281,5 +280,5 @@ describe('the package index exports the outcome types', () => {
     const error: ExportedError = { code: 'E_X', message: 'x' };
     const out: ExportedOutcome = { ok: false, error };
     expect(out).toStrictEqual({ ok: false, error: { code: 'E_X', message: 'x' } });
-  }, 30_000);
+  });
 });
