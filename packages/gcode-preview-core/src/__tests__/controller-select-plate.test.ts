@@ -148,6 +148,21 @@ describe('controls.selectPlate (#613)', () => {
     c.dispose();
   });
 
+  it("retainSource: 'copy' re-parsing an already-used buffer resolves E_POST_FAILED instead of throwing, and keeps nothing", async () => {
+    const c = make('copy');
+    const bytes = new Uint8Array(40);
+    await c.parse(bytes);
+    expect(await c.parse(bytes)).toMatchObject({ ok: false, error: { code: 'E_POST_FAILED' } });
+    expect(await c.controls.selectPlate(0)).toMatchObject({ ok: false, error: { code: 'E_NO_RETAINED_SOURCE' } });
+    const buf = new ArrayBuffer(40);
+    await c.parse(buf);
+    // A reused ArrayBuffer fails in runParse's own `new Uint8Array(buf)` (E_UNKNOWN on dev too, not
+    // E_POST_FAILED): what matters here is that it resolves a failure instead of throwing.
+    expect((await c.parse(buf)).ok).toBe(false);
+    expect(await c.controls.selectPlate(0)).toMatchObject({ ok: false, error: { code: 'E_NO_RETAINED_SOURCE' } });
+    c.dispose();
+  });
+
   it('the latest parse decides what is retained: bytes after a File drop the File', async () => {
     const c = make();
     await c.parse(file());
@@ -178,6 +193,35 @@ describe('controls.selectPlate (#613)', () => {
     });
     expect(c.getState().plates).toBeNull();
     await c.parse(new Uint8Array(10));
+    expect(c.getState().plates).toBeNull();
+    c.dispose();
+  });
+
+  it('plates goes back to null when the next file has none, not the old file plates', async () => {
+    const canvas = document.createElement('canvas');
+    let withPlates = true;
+    class W extends PlateWorker {
+      override postMessage(msg: { type: string; id: number; input?: unknown; opts?: Record<string, unknown> }): void {
+        if (msg.type === 'parse' && !withPlates) {
+          queueMicrotask(() => {
+            this.onmessage?.({
+              data: { v: 1, type: 'done', id: msg.id, ir: makeTestIR(), stats: { bytes: 1_000, wallMs: 1 } }
+            });
+          });
+          return;
+        }
+        super.postMessage(msg);
+      }
+    }
+    const c = createPreviewController({
+      createWorker: () => new W(),
+      renderer: { quality: 'lines', createRenderer: () => makeSuiteStubGL(canvas), scheduleFrame: (cb) => cb() }
+    });
+    c.bindCanvas(canvas);
+    await c.parse(file());
+    expect(c.getState().plates?.list).toHaveLength(3);
+    withPlates = false;
+    await c.parse(file());
     expect(c.getState().plates).toBeNull();
     c.dispose();
   });

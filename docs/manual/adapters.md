@@ -127,6 +127,8 @@ parse and uses the same last-wins path as `parse()`: a newer call supersedes an 
 (`{ ok: false, cancelled: true }`). The declarative form is the `plate` prop (`plate` attribute on
 `<gcode-preview>`): set with `source` it is the plate that parse loads; changed later it calls `selectPlate`;
 unchanged, it does nothing. A prop left `null` or unset leaves the plate to `parseOptions.plate`.
+On a plain (non-container) file `selectPlate` still re-parses the whole file, and `plates` stays `null`, so
+only offer a picker when `state.plates` is not `null`.
 
 What is kept depends on the source:
 

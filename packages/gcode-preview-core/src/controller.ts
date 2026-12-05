@@ -983,7 +983,12 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
       lastParseOpts = opts;
       if (typeof File !== 'undefined' && input instanceof File) retained = input;
       else if (options.retainSource === 'copy' && (input instanceof Uint8Array || input instanceof ArrayBuffer)) {
-        retained = toBytes(input).slice();
+        // An already-used (detached) buffer cannot be copied: keep nothing and let runParse report E_POST_FAILED.
+        try {
+          retained = toBytes(input).slice();
+        } catch {
+          retained = null;
+        }
       } else retained = null;
     }
     return runParse(input, opts);
