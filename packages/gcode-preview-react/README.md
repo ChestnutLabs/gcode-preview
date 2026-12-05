@@ -54,7 +54,7 @@ Show another plate without sending the file again. Give the component a `File` a
 // handle.controls.selectPlate(2) → Promise<ParseOutcome>, the imperative form
 ```
 
-A `File` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retainSource="copy"`
+A `File` or `Blob` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retainSource="copy"`
 (one private copy); without it `selectPlate` resolves `E_NO_RETAINED_SOURCE`. See
 [Adapters](../../docs/manual/adapters.md).
 

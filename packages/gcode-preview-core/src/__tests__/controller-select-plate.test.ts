@@ -25,7 +25,7 @@ class PlateWorker extends SuiteStubWorker {
       PlateWorker.posted.push({
         input,
         opts: msg.opts,
-        bytes: input instanceof Uint8Array ? input.byteLength : input instanceof File ? input.size : -1
+        bytes: input instanceof Uint8Array ? input.byteLength : input instanceof Blob ? input.size : -1
       });
       const plate = typeof msg.opts?.plate === 'number' ? msg.opts.plate : 0;
       queueMicrotask(() => {
@@ -156,10 +156,34 @@ describe('controls.selectPlate (#613)', () => {
     expect(await c.controls.selectPlate(0)).toMatchObject({ ok: false, error: { code: 'E_NO_RETAINED_SOURCE' } });
     const buf = new ArrayBuffer(40);
     await c.parse(buf);
-    // A reused ArrayBuffer fails in runParse's own `new Uint8Array(buf)` (E_UNKNOWN on dev too, not
-    // E_POST_FAILED): what matters here is that it resolves a failure instead of throwing.
-    expect((await c.parse(buf)).ok).toBe(false);
+    expect(buf.byteLength).toBe(0); // the first parse's transfer detached it
+    // The reused ArrayBuffer is the same post failure as a reused Uint8Array.
+    expect(await c.parse(buf)).toMatchObject({ ok: false, error: { code: 'E_POST_FAILED' } });
     expect(await c.controls.selectPlate(0)).toMatchObject({ ok: false, error: { code: 'E_NO_RETAINED_SOURCE' } });
+    c.dispose();
+  });
+
+  it('a plain Blob (not a File) is retained for free and re-parsed with plate n, as is, without a copy', async () => {
+    const c = make();
+    const blob = new Blob([new Uint8Array(64)]);
+    expect(blob instanceof File).toBe(false);
+    expect((await c.parse(blob)).ok).toBe(true);
+    expect(PlateWorker.posted[0]?.bytes).toBe(64);
+    expect((await c.controls.selectPlate(2)).ok).toBe(true);
+    expect(PlateWorker.posted).toHaveLength(2);
+    expect(PlateWorker.posted[1]?.input).toBe(blob);
+    expect(plateOf(1)).toBe(2);
+    c.dispose();
+  });
+
+  it('a Blob reports its size in parse-started', async () => {
+    const c = make();
+    const started: number[] = [];
+    c.onEvent((e: PreviewEvent) => {
+      if (e.type === 'parse-started') started.push(e.bytes);
+    });
+    await c.parse(new Blob([new Uint8Array(321)]));
+    expect(started).toEqual([321]);
     c.dispose();
   });
 

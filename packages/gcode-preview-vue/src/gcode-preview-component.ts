@@ -33,6 +33,7 @@ import type {
   ProgressObservation
 } from '@chestnutlabs/toolpath-core';
 import type { WireParseOptions, WorkerLike } from '@chestnutlabs/gcode-parser';
+import type { ParseInput } from '@chestnutlabs/gcode-preview-core';
 import {
   useGcodePreview,
   type GcodePreviewHandle,
@@ -42,7 +43,7 @@ import {
   type UseGcodePreviewOptions
 } from './use-gcode-preview.js';
 
-export type GcodePreviewSource = Uint8Array | ArrayBuffer | File | null;
+export type GcodePreviewSource = ParseInput | null;
 
 /**
  * What `<GcodePreview>` exposes to a template ref (#614): `ref<GcodePreviewExposed | null>` then
@@ -58,8 +59,8 @@ const DEFAULT_LENS = 50;
 export const GcodePreview = defineComponent({
   name: 'GcodePreview',
   props: {
-    /** The one required-in-practice prop: bytes/File to parse. Changing it re-parses. */
-    source: { type: [Object, Uint8Array, ArrayBuffer, File] as PropType<GcodePreviewSource>, default: null },
+    /** The one required-in-practice prop: bytes, a Blob or a File to parse. Changing it re-parses. */
+    source: { type: [Object, Uint8Array, ArrayBuffer, Blob] as PropType<GcodePreviewSource>, default: null },
     parseOptions: { type: Object as PropType<WireParseOptions>, default: undefined },
     /**
      * #613: the plate of a multi-plate container (`.gcode.3mf`) to show, an index into `state.plates.list`. Set
@@ -69,7 +70,7 @@ export const GcodePreview = defineComponent({
     plate: { type: Number as PropType<number | null>, default: null },
     /**
      * #613: `'copy'` keeps one private copy of a byte source so `plate` / `controls.selectPlate` can re-parse it
-     * (a `File` source is always kept, at no cost). Read once, when the component is created.
+     * (a `Blob` or `File` source is always kept, at no cost). Read once, when the component is created.
      */
     retainSource: { type: String as PropType<'copy'>, default: undefined },
     /** DD-014 D5: `'3d'` (default, Three.js — loaded on demand) or `'2d'` (low-resource Canvas view). */

@@ -41,6 +41,7 @@ import type {
   ProgressObservation
 } from '@chestnutlabs/toolpath-core';
 import type { WireParseOptions, WorkerLike } from '@chestnutlabs/gcode-parser';
+import type { ParseInput } from '@chestnutlabs/gcode-preview-core';
 import {
   useGcodePreview,
   type GcodePreviewHandle,
@@ -54,10 +55,10 @@ import { readLiveState } from './live-state.js';
 /** The perspective lens every renderer starts with, in degrees (#520: a mount value of 50 asks for nothing). */
 const DEFAULT_LENS = 50;
 
-export type GcodePreviewSource = Uint8Array | ArrayBuffer | File | null;
+export type GcodePreviewSource = ParseInput | null;
 
 export interface GcodePreviewProps {
-  /** The one prop needed in practice: bytes/File to parse. Changing it re-parses. */
+  /** The one prop needed in practice: bytes, a Blob or a File to parse. Changing it re-parses. */
   source?: GcodePreviewSource;
   parseOptions?: WireParseOptions;
   /**
@@ -68,7 +69,7 @@ export interface GcodePreviewProps {
   plate?: number | null;
   /**
    * #613: `'copy'` keeps one private copy of a byte source so `plate` / `controls.selectPlate` can re-parse it
-   * (a `File` source is always kept, at no cost). Read once, when the component is created.
+   * (a `Blob` or `File` source is always kept, at no cost). Read once, when the component is created.
    */
   retainSource?: 'copy';
   /**

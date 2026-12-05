@@ -29,19 +29,19 @@ describe('controller parse lifecycle: inputs that throw', () => {
         ok: false,
         error: {
           code: 'E_UNKNOWN',
-          message: 'parse input must be a Uint8Array, ArrayBuffer or File (got null)',
+          message: 'parse input must be a Uint8Array, ArrayBuffer or Blob (got null)',
           cause: {} // an Error stringifies to {}; it is checked below
         }
       })
     );
     expect(cause instanceof TypeError && cause.message).toBe(
-      'parse input must be a Uint8Array, ArrayBuffer or File (got null)'
+      'parse input must be a Uint8Array, ArrayBuffer or Blob (got null)'
     );
     expect(c.getState().error?.cause).toBe(cause);
     expect(c.getState().parsing).toBe(false);
     expect(c.getState().error?.code).toBe('E_UNKNOWN');
     expect(log.join('|')).toBe(
-      'parse-started:0|parse-error:E_UNKNOWN:parse input must be a Uint8Array, ArrayBuffer or File (got null)'
+      'parse-started:0|parse-error:E_UNKNOWN:parse input must be a Uint8Array, ArrayBuffer or Blob (got null)'
     );
     log.length = 0;
     const next = await c.parse(new Uint8Array(1_000));
@@ -59,7 +59,7 @@ describe('controller parse lifecycle: inputs that throw', () => {
       const { c, log } = make();
       await c.parse(input as unknown as Uint8Array);
       expect(log.join('|')).toBe(
-        `parse-started:0|parse-error:E_UNKNOWN:parse input must be a Uint8Array, ArrayBuffer or File (got ${shown})`
+        `parse-started:0|parse-error:E_UNKNOWN:parse input must be a Uint8Array, ArrayBuffer or Blob (got ${shown})`
       );
       expect(c.getState().parsing).toBe(false);
       c.dispose();

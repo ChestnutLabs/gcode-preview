@@ -361,7 +361,7 @@ Ships as raw `.svelte` (your bundler's Svelte plugin compiles it). Lower level:
 <gcode-preview quality="tubes" style="display:block;height:70vh"></gcode-preview>
 <script type="module">
   const el = document.querySelector('gcode-preview');
-  el.source = await (await fetch('/model.gcode')).arrayBuffer();  // Uint8Array | ArrayBuffer | File
+  el.source = await (await fetch('/model.gcode')).arrayBuffer();  // Uint8Array | ArrayBuffer | Blob | File
 </script>
 ```
 See [`@chestnutlabs/gcode-preview-element`](packages/gcode-preview-element/README.md) for the full

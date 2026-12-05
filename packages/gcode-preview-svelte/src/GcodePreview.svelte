@@ -22,7 +22,7 @@
    *  (`controls.selectPlate`) without re-sending the file. null/unset leaves the plate to `parseOptions.plate`. */
   export let plate = null;
   /** #613: 'copy' keeps one private copy of a byte source so `plate` / `controls.selectPlate` can re-parse it
-   *  (a File source is always kept, at no cost). Read once, when the component is created. */
+   *  (a Blob (or File) source is always kept, at no cost). Read once, when the component is created. */
   export let retainSource = undefined;
   /** Consumer-configured volume — wins over file-discovered geometry (DD-005). */
   export let buildVolume = undefined;

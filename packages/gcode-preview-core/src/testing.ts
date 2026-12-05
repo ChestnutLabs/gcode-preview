@@ -782,6 +782,22 @@ export function runBehavioralSuite(name: string, api: TestApi, rawHarness: Adapt
       await a.dispose();
     });
 
+    it('selectPlate on a plain Blob (not a File) source re-parses it with that plate and completes (#613)', async () => {
+      const a = await harness.create();
+      const blob = new Blob([new Uint8Array(1_000)]);
+      expect(blob instanceof File).toBe(false);
+      SuiteStubWorker.plates.length = 0;
+      await a.parse(blob as unknown as Uint8Array);
+      await a.settle();
+      const out = (await a.controls.selectPlate(1)) as { ok: boolean; error?: { code: string } };
+      await a.settle();
+      expect(out.ok).toBe(true);
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[null,1]'); // the first parse set no plate; the re-parse rode plate 1
+      expect(a.getState().parsing).toBe(false);
+      expect(a.getState().summary).toMatchObject({ complete: true });
+      await a.dispose();
+    });
+
     it('selectPlate rejects a plate that is not a whole number >= 0 at once, with a RangeError (#613)', async () => {
       const a = await harness.create();
       let caught = '';
@@ -882,6 +898,31 @@ export function runBehavioralSuite(name: string, api: TestApi, rawHarness: Adapt
         }
       };
       await a.parse(hostile as unknown as Uint8Array);
+      await a.settle();
+      await a.parse(new Uint8Array(1_000));
+      await a.settle();
+      expect(log.join(',')).toBe('parse-started,parse-error:E_POST_FAILED,parse-started,parse-complete');
+      expect(a.getState().parsing).toBe(false);
+      expect(a.getState().error).toBeNull();
+      await a.dispose();
+    });
+
+    it('a plain Blob is accepted as parse input and completes', async () => {
+      const a = await harness.create();
+      const log = parseLog(a);
+      await a.parse(new Blob([new Uint8Array(1_000)]) as unknown as Uint8Array);
+      await a.settle();
+      expect(log.join(',')).toBe('parse-started,parse-complete');
+      expect(a.getState().summary).toMatchObject({ segments: 12, layers: 2, complete: true });
+      await a.dispose();
+    });
+
+    it('an already-used (detached) ArrayBuffer fails that parse with E_POST_FAILED only: the next one completes', async () => {
+      const a = await harness.create();
+      const log = parseLog(a);
+      const used = new ArrayBuffer(1_000);
+      structuredClone(used, { transfer: [used] }); // detaches `used`, as handing it to a worker once would
+      await a.parse(used as unknown as Uint8Array);
       await a.settle();
       await a.parse(new Uint8Array(1_000));
       await a.settle();

@@ -16,6 +16,7 @@ import {
   type CaptureOptions,
   type GcodePreviewControls,
   type GcodePreviewState,
+  type ParseInput,
   type ParseOutcome,
   type PreviewController,
   type PreviewEvent,
@@ -50,7 +51,7 @@ import {
   pickEnum
 } from './enums.js';
 
-export type GcodePreviewSource = Uint8Array | ArrayBuffer | File | null;
+export type GcodePreviewSource = ParseInput | null;
 
 /** Advanced/test renderer injectables (pass-throughs of the controller's renderer contract). */
 export type ElementRendererOptions = Omit<
@@ -455,7 +456,7 @@ export class GcodePreviewElement extends HTMLElement {
   get raw(): PreviewController['raw'] {
     return this.requireController().raw;
   }
-  parse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome> {
+  parse(input: ParseInput, opts?: WireParseOptions): Promise<ParseOutcome> {
     return this.requireController().parse(input, opts);
   }
   /** Capture the current view as an image `Blob` (DD-030 D1). Delegates to `controls.capture`. */
