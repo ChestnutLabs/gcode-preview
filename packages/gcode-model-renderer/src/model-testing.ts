@@ -426,21 +426,23 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
         a.resize(1200, 400);
         await a.controls.setSource(makeStlModelSource());
         await a.settle();
-        const before = a.controls.getCameraState()?.position;
+        // JSON strings, so the portable matchers (`toBe`) compare poses by value.
+        const pose = (): string => JSON.stringify(a.controls.getCameraState()?.position) ?? 'none';
+        const before = pose();
         a.resize(375, 700);
         await a.settle();
-        const after = a.controls.getCameraState()?.position;
+        const after = pose();
         await a.dispose();
         return { before, after };
       };
       const off = await poses(false);
       if (off === null) return;
-      expect(off.before).toBeDefined();
-      expect(off.after).toEqual(off.before);
+      expect(off.before).not.toBe('none');
+      expect(off.after).toBe(off.before);
       for (const v of [true, null, undefined]) {
         const on = await poses(v);
-        expect(on!.before).toBeDefined();
-        expect(on!.after).not.toEqual(on!.before);
+        expect(on!.before).not.toBe('none');
+        expect(on!.after).not.toBe(on!.before);
       }
     });
 
