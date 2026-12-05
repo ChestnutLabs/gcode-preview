@@ -149,13 +149,17 @@ export class GcodePreviewElement extends HTMLElement {
    * #613: the plate of a multi-plate container (`.gcode.3mf`) to show, an index into `state.plates.list`
    * (attribute `plate="1"`). Set with the source it is the plate that parse loads; changed afterwards it
    * re-parses the retained source (`controls.selectPlate`) without re-sending the file. Anything but a whole
-   * number >= 0 (bad markup) reads as null and is ignored.
+   * number >= 0 (bad markup) reads as null and is ignored. Setting the property to anything but a whole number
+   * >= 0 or `null` throws `RangeError` (as `selectPlate` does) and leaves the attribute unchanged; `null` removes it.
    */
   get plate(): number | null {
     const a = this.getAttribute('plate');
     return a !== null && /^\d+$/.test(a) ? Number(a) : null;
   }
   set plate(v: number | null) {
+    if (v !== null && (!Number.isInteger(v) || (v as number) < 0)) {
+      throw new RangeError(`plate must be a whole number >= 0 or null (got ${String(v)})`);
+    }
     this.reflect('plate', v);
   }
   /**

@@ -127,6 +127,15 @@ parse and uses the same last-wins path as `parse()`: a newer call supersedes an 
 (`{ ok: false, cancelled: true }`). The declarative form is the `plate` prop (`plate` attribute on
 `<gcode-preview>`): set with `source` it is the plate that parse loads; changed later it calls `selectPlate`;
 unchanged, it does nothing. A prop left `null` or unset leaves the plate to `parseOptions.plate`.
+A plate is a whole number >= 0, wherever it comes from. `selectPlate(n)` and a changed `plate` prop throw
+`RangeError` for anything else, and so does setting the `<gcode-preview>` `plate` property (a bad `plate`
+attribute in markup is ignored, never thrown). A bad plate that rides a source, or in `parse(source, { plate })`
+and `parseDefaults`, does not throw: the parse ends like any bad input, with a `parse-error` event
+(`E_UNKNOWN`, a message that names the plate) and `{ ok: false }`, so a prop set with its source reaches
+`onParseError` / `parse-error` rather than an uncaught exception. A whole number past the last plate is still
+`E_CONTAINER_NO_PAYLOAD`. **Behaviour change:** `parse(source, { plate: 1.5 })` (also negative, `NaN`,
+`Infinity` or a string) used to be ignored for a plain file and ended `E_CONTAINER_NO_PAYLOAD` for a container;
+it now ends in that `E_UNKNOWN` parse error for both. `null` still means no plate was asked for.
 On a plain (non-container) file `selectPlate` still re-parses the whole file, and `plates` stays `null`, so
 only offer a picker when `state.plates` is not `null`.
 
@@ -417,7 +426,8 @@ Deliberate differences, not drift:
   until the user first moves the camera. `autoFrameOnResize={false}` (React, Svelte), `:auto-frame-on-resize="false"`
   (Vue) or `auto-frame-on-resize="false"` (`<gcode-model-viewer>`, absent or anything but `"false"` means on) keeps the
   camera where it is through resizes. It is read once, when the viewer mounts: changing it later does nothing, and
-  there is no `controls` setter. A `null` or unset prop is the default (`true`). `useModelViewer`, `createModelViewer`
+  there is no `controls` setter. A `null` or unset prop is the default (`true`); on `<gcode-model-viewer>`, setting the `autoFrameOnResize`
+  property to `null` after `false` keeps `false`, since a mounted viewer does not read it again. `useModelViewer`, `createModelViewer`
   and `createModelPreviewController` take the same `autoFrameOnResize` option. The toolpath viewer has no equivalent.
 - **Clearing the plate.** On the model viewer, `setBuildVolume(null)` (or a `buildVolume` prop cleared to `null`)
   removes the plate. On the toolpath viewer it does nothing: the current plate stays, also after a volume was set,
