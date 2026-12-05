@@ -20,7 +20,8 @@ const OPTION_PLUMBING: Record<keyof ModelPreviewControllerOptions, 'plumbed' | '
   onProgress: 'plumbed',
   createRenderer: 'plumbed',
   createControls: 'plumbed',
-  // Not exposed by any adapter today (the controller default `true` applies); exposing it is a parity decision.
+  // Not a declarative prop or attribute (the controller default `true` applies); reachable via useModelViewer /
+  // createModelViewer. Exposing it on the components and <gcode-model-viewer> is a parity decision.
   autoFrameOnResize: 'controller-only',
   buildVolume: 'plumbed',
   showVolumeCage: 'plumbed',
