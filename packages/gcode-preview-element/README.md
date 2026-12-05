@@ -61,7 +61,7 @@ Scalar options are **attributes** (also settable as properties); rich options ar
 | `scrub-time` | `scrubTime` | number (ms of print time); a non-numeric value is ignored | — (all) |
 | `layer-range` | `layerRange` | `"start,end"` / `[number, number]` | — (all) |
 | `hidden-feature-roles` | `hiddenFeatureRoles` | `"6,7"` / `number[]` — hide roles (Skirt, Brim…) | — |
-| — | `source` | `Uint8Array \| ArrayBuffer \| File` | `null` |
+| — | `source` | `ParseInput` (`Uint8Array`, `ArrayBuffer`, `Blob` or `File`) | `null` |
 | — | `colorMode` | `ColorMode` | — |
 | — | `theme` | `Theme` | — |
 | — | `tube` | `TubeOptions` — **construction-time** | — |
@@ -121,13 +121,13 @@ plates for a picker.
 <gcode-preview plate="1"></gcode-preview>
 <script>
   el.source = file; // parses plate 1
-  el.plate = 2; // re-parses the kept File: no bytes sent again
+  el.plate = 2; // re-parses the kept File or Blob: no bytes sent again
   // el.controls.selectPlate(2) → Promise<ParseOutcome>, the imperative form
   // el.state.plates → { list: [{ index, name }, …], parsed } (null for a file without plates)
 </script>
 ```
 
-A `File` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retain-source="copy"`
+A `File` or `Blob` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retain-source="copy"`
 (one private copy, read when the element connects); without it `selectPlate` resolves
 `E_NO_RETAINED_SOURCE`. A `plate` attribute that is not a whole number ≥ 0 is ignored. See
 [Adapters](../../docs/manual/adapters.md).

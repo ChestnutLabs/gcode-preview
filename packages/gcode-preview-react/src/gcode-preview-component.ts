@@ -58,7 +58,7 @@ const DEFAULT_LENS = 50;
 export type GcodePreviewSource = ParseInput | null;
 
 export interface GcodePreviewProps {
-  /** The one prop needed in practice: bytes/File to parse. Changing it re-parses. */
+  /** The one prop needed in practice: bytes, a Blob or a File to parse. Changing it re-parses. */
   source?: GcodePreviewSource;
   parseOptions?: WireParseOptions;
   /**
@@ -69,7 +69,7 @@ export interface GcodePreviewProps {
   plate?: number | null;
   /**
    * #613: `'copy'` keeps one private copy of a byte source so `plate` / `controls.selectPlate` can re-parse it
-   * (a `File` source is always kept, at no cost). Read once, when the component is created.
+   * (a `Blob` or `File` source is always kept, at no cost). Read once, when the component is created.
    */
   retainSource?: 'copy';
   /**

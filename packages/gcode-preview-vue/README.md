@@ -39,7 +39,7 @@ frequently reached-for ones:
 
 | Prop | Purpose |
 |---|---|
-| `source` | `Uint8Array \| ArrayBuffer \| File` — changing it re-parses |
+| `source` | `ParseInput` (`Uint8Array`, `ArrayBuffer`, `Blob` or `File`) — changing it re-parses |
 | `parse-options` | wire options (limits, dialects, containers, plate selection) |
 | `renderer` | `'3d'` (Three.js) or `'2d'` (Canvas fallback) — construction-time |
 | `build-volume` | consumer-configured plate — wins over file-discovered geometry; discovery is then emitted, not applied |
@@ -75,7 +75,7 @@ Show another plate without sending the file again. Give the component a `File` a
 <!-- preview.controls.selectPlate(2) → Promise<ParseOutcome>, the imperative form -->
 ```
 
-A `File` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retain-source="copy"`
+A `File` or `Blob` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retain-source="copy"`
 (one private copy); without it `selectPlate` resolves `E_NO_RETAINED_SOURCE`. See
 [Adapters](../../docs/manual/adapters.md).
 

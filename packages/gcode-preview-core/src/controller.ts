@@ -979,7 +979,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     renderer?.appendPartial(slice);
   });
 
-  // #613: what selectPlate re-parses. A File is a handle (free to keep); bytes are kept only as an opt-in private
+  // #613: what selectPlate re-parses. A File or Blob is a handle (free to keep); bytes are kept only as an opt-in private
   // copy (`retainSource: 'copy'`), because the worker takes the caller's buffer. The last parse options always.
   let retained: Blob | Uint8Array | null = null;
   let lastParseOpts: WireParseOptions | undefined;
@@ -1011,7 +1011,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
         ok: false,
         error: previewError(
           'E_NO_RETAINED_SOURCE',
-          "selectPlate has no source to re-parse: pass a File, or create the preview with retainSource: 'copy' for bytes"
+          "selectPlate has no source to re-parse: pass a File or Blob, or create the preview with retainSource: 'copy' for bytes"
         )
       });
     }

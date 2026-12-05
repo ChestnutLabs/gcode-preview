@@ -59,7 +59,7 @@ const DEFAULT_LENS = 50;
 export const GcodePreview = defineComponent({
   name: 'GcodePreview',
   props: {
-    /** The one required-in-practice prop: bytes/File to parse. Changing it re-parses. */
+    /** The one required-in-practice prop: bytes, a Blob or a File to parse. Changing it re-parses. */
     source: { type: [Object, Uint8Array, ArrayBuffer, Blob] as PropType<GcodePreviewSource>, default: null },
     parseOptions: { type: Object as PropType<WireParseOptions>, default: undefined },
     /**
@@ -70,7 +70,7 @@ export const GcodePreview = defineComponent({
     plate: { type: Number as PropType<number | null>, default: null },
     /**
      * #613: `'copy'` keeps one private copy of a byte source so `plate` / `controls.selectPlate` can re-parse it
-     * (a `File` source is always kept, at no cost). Read once, when the component is created.
+     * (a `Blob` or `File` source is always kept, at no cost). Read once, when the component is created.
      */
     retainSource: { type: String as PropType<'copy'>, default: undefined },
     /** DD-014 D5: `'3d'` (default, Three.js — loaded on demand) or `'2d'` (low-resource Canvas view). */
