@@ -19,11 +19,13 @@ const tested = readdirSync(packagesDir).filter((name) => {
   return existsSync(pkg) && Boolean(JSON.parse(readFileSync(pkg, 'utf8')).scripts?.test);
 });
 
-/** The `testTimeout` literal in a config, with `//` comments stripped first; undefined when absent. */
-function testTimeout(source) {
-  const code = source.replace(/\/\/.*$/gm, '');
-  const m = /\btestTimeout\s*:\s*([\d_]+)/.exec(code);
-  return m ? Number(m[1].replace(/_/g, '')) : undefined;
+/**
+ * Every `testTimeout` literal in a config, in source order, with block and `//` comments stripped first. A config
+ * passes only with exactly one, set to 30 s: a second literal (the later key wins) can't hide behind the first.
+ */
+function testTimeouts(source) {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  return [...code.matchAll(/\btestTimeout\s*:\s*([\d_]+)/g)].map((m) => Number(m[1].replace(/_/g, '')));
 }
 
 describe('package vitest configs set a 30 s testTimeout', () => {
@@ -34,11 +36,14 @@ describe('package vitest configs set a 30 s testTimeout', () => {
   it.each(tested)('%s', (name) => {
     const config = join(packagesDir, name, 'vitest.config.mts');
     expect(existsSync(config), `${name} has no vitest.config.mts`).toBe(true);
-    expect(testTimeout(readFileSync(config, 'utf8'))).toBe(30000);
+    expect(testTimeouts(readFileSync(config, 'utf8'))).toEqual([30000]);
   });
 
-  it('reads the literal and ignores a commented-out one', () => {
-    expect(testTimeout('test: {\n  testTimeout: 30_000\n}')).toBe(30000);
-    expect(testTimeout('test: {\n  // testTimeout: 30000\n}')).toBeUndefined();
+  it('reads every literal and ignores commented-out ones', () => {
+    expect(testTimeouts('test: {\n  testTimeout: 30_000\n}')).toEqual([30000]);
+    expect(testTimeouts('test: {\n  // testTimeout: 30000\n}')).toEqual([]);
+    expect(testTimeouts('test: {\n  /* testTimeout: 30000 */\n}')).toEqual([]);
+    expect(testTimeouts('test: {\n  /*\n   * testTimeout: 30000\n   */\n}')).toEqual([]);
+    expect(testTimeouts('test: {\n  testTimeout: 30000,\n  testTimeout: 5000\n}')).toEqual([30000, 5000]);
   });
 });
