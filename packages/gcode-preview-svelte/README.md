@@ -138,6 +138,9 @@ Studio look is an opt-in preset: set nothing and the viewers render as before.
 `ModelViewer` takes `showVolumeCage` too (default `true`; `false` drops only the wireframe and keeps the plate, grid and
 shadow), and `controls.setBuildVolumeCage(visible)` changes it live.
 
+`ModelViewer` also re-fits the model when it resizes, until the user moves the camera. `autoFrameOnResize={false}`
+keeps the camera where it is. It is read once, when the viewer mounts; changing it afterwards does nothing.
+
 `cameraFov` takes 10-120 degrees (the default is 50) and throws `RangeError` outside it. The model viewer reports
 `placement` (`known` / `inferred` / `approximated`, or `null` with no plate) and `placementOffset` in `on:ready` and its state.
 The 2D renderer ignores `theme`; a lens, as a prop or a call, dispatches `rendererunsupported` once. See the [Studio look and build plate guide](https://github.com/ChestnutLabs/gcode-preview/blob/dev/docs/manual/guide-looks-lens-plate.md).

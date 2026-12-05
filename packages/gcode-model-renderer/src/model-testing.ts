@@ -289,6 +289,7 @@ export const MODEL_VIEWER_PROP_KEYS = [
   'background',
   'interactionQuality',
   'cameraMode',
+  'autoFrameOnResize',
   'renderScope',
   'limits',
   'filamentPalette',

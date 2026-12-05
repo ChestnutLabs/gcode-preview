@@ -405,6 +405,7 @@ The [Studio look and build plate](guide-looks-lens-plate.md) guide has the full 
 | Plate | `buildVolume` (already there) | `buildVolume` (new), `controls.setBuildVolume(def \| null)` |
 | Placement | n/a | `placement` + `placementOffset` on `ready` and in state: `known` / `inferred` / `approximated`, or `null` when no plate is drawn |
 | Cage | `showVolumeCage` / `show-volume-cage`, `controls.setBuildVolumeCage(visible)` | the same; it drops only the wireframe, the plate, grid and shadow stay |
+| Resize framing | n/a | `autoFrameOnResize` / `auto-frame-on-resize` (mount-time only, default `true`) |
 
 Deliberate differences, not drift:
 
@@ -412,6 +413,12 @@ Deliberate differences, not drift:
   property. An invalid attribute value (non-numeric or outside 10-120) is ignored and the last valid lens is kept; setting
   the property to an invalid value throws `RangeError`. `theme` and `buildVolume` are properties only (objects).
   `show-volume-cage` is an attribute too: absent or anything but `"false"` means the cage is on.
+- **Re-framing on resize (model viewer).** By default the model viewer re-fits the model when its canvas resizes,
+  until the user first moves the camera. `autoFrameOnResize={false}` (React, Svelte), `:auto-frame-on-resize="false"`
+  (Vue) or `auto-frame-on-resize="false"` (`<gcode-model-viewer>`, absent or anything but `"false"` means on) keeps the
+  camera where it is through resizes. It is read once, when the viewer mounts: changing it later does nothing, and
+  there is no `controls` setter. A `null` or unset prop is the default (`true`). `useModelViewer`, `createModelViewer`
+  and `createModelPreviewController` take the same `autoFrameOnResize` option. The toolpath viewer has no equivalent.
 - **Clearing the plate.** On the model viewer, `setBuildVolume(null)` (or a `buildVolume` prop cleared to `null`)
   removes the plate. On the toolpath viewer it does nothing: the current plate stays, also after a volume was set,
   and a bed found in a later file is reported (`machine-geometry-discovered`) but not applied. The toolpath renderer

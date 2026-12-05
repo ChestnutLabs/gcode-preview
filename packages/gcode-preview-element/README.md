@@ -181,6 +181,10 @@ cross-adapter tour, and `tools/example-webcomponent/model.html` for a runnable m
 matching `showVolumeCage` property, and `controls.setBuildVolumeCage(visible)`. Off drops only the wireframe; the plate,
 grid and shadow stay.
 
+`<gcode-model-viewer>` also re-fits the model when it resizes, until the user moves the camera. Set
+`auto-frame-on-resize="false"` (with a matching `autoFrameOnResize` property) to keep the camera where it is. It is read
+once, when the element connects; changing it afterwards does nothing.
+
 `camera-fov` takes 10-120 degrees (the default is 50). **An invalid attribute value (non-numeric or outside that
 range) is ignored and the last valid lens is kept; setting the `cameraFov` property to an invalid value throws
 `RangeError`.** `<gcode-model-viewer>` reports `placement` (`known` / `inferred` / `approximated`, or `null` with no plate)

@@ -171,6 +171,9 @@ import { studioTheme, STUDIO_CAMERA_FOV } from '@chestnutlabs/gcode-renderer-thr
 `<ModelViewer>` takes `:show-volume-cage` too (default `true`; `false` drops only the wireframe and keeps the plate,
 grid and shadow), and `controls.setBuildVolumeCage(visible)` changes it live.
 
+`<ModelViewer>` also re-fits the model when it resizes, until the user moves the camera. `:auto-frame-on-resize="false"`
+keeps the camera where it is. It is read once, when the viewer mounts; changing it afterwards does nothing.
+
 `:camera-fov` takes 10-120 degrees (the default is 50) and throws `RangeError` outside it. The model viewer reports
 `placement` (`known` / `inferred` / `approximated`, or `null` with no plate) and `placementOffset` on `@ready` and in its state.
 Define the theme once (a `computed` or a constant) so it is not re-applied on every render. The 2D renderer ignores

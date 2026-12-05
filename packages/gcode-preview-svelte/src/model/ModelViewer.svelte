@@ -23,6 +23,11 @@
   export let interactionQuality = undefined;
   /** Initial camera projection; default 'perspective'. */
   export let cameraMode = undefined;
+  /**
+   * Re-frame the model when the canvas resizes, until the user moves the camera. Default true; false
+   * keeps the pose through resizes. Mount-time only: changes after mount are ignored. null = default.
+   */
+  export let autoFrameOnResize = undefined;
   /** Render only a subset: { plateId } / { objectIds } / { instanceFilter }; null = whole source. */
   export let renderScope = undefined;
   /** Source-model triangle / byte caps. */
@@ -52,6 +57,8 @@
     background,
     interactionQuality,
     cameraMode,
+    // The controller option only accepts a boolean or undefined: null = default (the SDK null rule).
+    autoFrameOnResize: autoFrameOnResize ?? undefined,
     limits,
     filamentPalette,
     loaders,
