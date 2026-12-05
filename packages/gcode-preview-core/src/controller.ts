@@ -636,6 +636,13 @@ function isDiscoveredVolume(def: BuildVolumeDef | MachineGeometry): def is Machi
   return typeof def === 'object' && 'bed' in def;
 }
 
+/** A plate index: a whole number >= 0. The one rule behind `selectPlate(n)` and the `plate` parse option (#613). */
+function assertPlateIndex(plate: unknown, what: string): asserts plate is number {
+  if (!Number.isInteger(plate) || (plate as number) < 0) {
+    throw new RangeError(`${what} must be a whole number >= 0 (got ${String(plate)})`);
+  }
+}
+
 /**
  * A layer index, segment index or print time: any number but NaN (±Infinity is an open end). Checked
  * before anything is stored or queued, so a call made before the renderer is ready throws to its caller.
@@ -1001,9 +1008,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
   }
 
   function selectPlate(plate: number): Promise<ParseOutcome> {
-    if (!Number.isInteger(plate) || plate < 0) {
-      throw new RangeError(`selectPlate needs a plate index that is a whole number >= 0 (got ${String(plate)})`);
-    }
+    assertPlateIndex(plate, 'the plate passed to selectPlate');
     if (disposed) return runParse(new Uint8Array(0));
     const source = retained;
     if (source === null) {
@@ -1047,6 +1052,20 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
         throw new TypeError(`parse input must be a Uint8Array, ArrayBuffer or Blob (got ${String(input)})`);
       }
       const wire = { ...options.parseDefaults, ...opts };
+      // A bad `plate` ends like a bad input does (parse-error, `{ ok: false }`), never a throw: the adapters
+      // call this from watchers and effects, where a throw would be uncaught. null/unset = no plate asked for.
+      if (wire.plate != null) {
+        try {
+          assertPlateIndex(wire.plate, 'the plate parse option');
+        } catch (cause) {
+          throw new ParseSessionError(
+            'E_PARSE_OPTION',
+            cause instanceof Error ? cause.message : String(cause),
+            undefined,
+            { cause }
+          );
+        }
+      }
       let toSend: Uint8Array | Blob;
       if (!(input instanceof ArrayBuffer)) toSend = input;
       else {
