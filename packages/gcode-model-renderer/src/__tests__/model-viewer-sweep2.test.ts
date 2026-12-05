@@ -397,8 +397,11 @@ describe('controller: queued ops, rebinds, mirrored state', () => {
     const bad: ModelLoader = { kind: 'bad', parse: () => Promise.reject(new Error('nope')) };
     const c = ctl({ loaders: [bad, ...DEFAULT_MODEL_LOADERS] });
     c.bindCanvas(fresh());
-    await expect(c.controls.setSource(src('bad'))).resolves.toMatchObject({ ok: false });
-    expect(c.getState().error).not.toBeNull();
+    await expect(c.controls.setSource(src('bad'))).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'E_MODEL_PARSE', message: 'nope' }
+    });
+    expect(c.getState().error).toEqual({ code: 'E_MODEL_PARSE', message: 'nope' });
     await c.raw.viewer()!.setSource(flat());
     expect(c.getState().error).toBeNull();
     expect(c.getState().ready).toBe(true);

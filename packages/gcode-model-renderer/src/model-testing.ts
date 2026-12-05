@@ -677,6 +677,29 @@ export function runModelNullPropSuite(
       await a.dispose();
     });
 
+    it('the controller itself keeps the look on null/undefined through every look setter (no adapter guard needed)', async () => {
+      const a = await mountNull({
+        source: makeTwoObjectModelSource(),
+        buildVolume: { x: 100, y: 100, z: 100 },
+        background: '#ff0000',
+        cameraFov: 32,
+        showVolumeCage: false,
+        theme: { contactShadow: { opacity: 0.5 } }
+      });
+      await a.settle();
+      const before = { fov: 32, plate: true, cage: false, shadow: true, backgroundHex: 'ff0000' };
+      expect(a.snapshot()).toMatchObject(before);
+      const controls = a.controls as unknown as Record<string, (v: unknown) => void>;
+      for (const prop of REQUIRED_MODEL_NULLABLE_PROPS) {
+        controls[MODEL_NULLABLE_PROP_SETTERS[prop]]!(null);
+        controls[MODEL_NULLABLE_PROP_SETTERS[prop]]!(undefined);
+      }
+      await a.settle();
+      expect(a.getState().error).toBeNull();
+      expect(a.snapshot()).toMatchObject(before);
+      await a.dispose();
+    });
+
     it('null buildVolume removes the plate; null renderScope shows the whole source', async () => {
       const a = await mountNull({
         source: makeTwoObjectModelSource(),
