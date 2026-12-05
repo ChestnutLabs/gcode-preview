@@ -133,6 +133,15 @@ describe('pen.z: a feed move at or below downAtOrBelow is pen-down', () => {
     expect(caps(ir).penState).toBe('unavailable');
     expect(ir.header.warnings.filter((w) => w.code === 'pen-state-no-match')).toHaveLength(1);
   });
+
+  it('downAtOrBelow is in millimetres even under G20: Z0.04 in (1.016 mm) is pen UP at 0.05', () => {
+    const prog = 'G20\nG0 Z0.04\nG1 X1 F600\n';
+    expect(kinds(parse(prog, { z: { downAtOrBelow: 0.05 } }))).toEqual([2, 2]);
+    // The same file is pen down once the threshold (in mm) reaches the converted 1.016 mm.
+    expect(kinds(parse(prog, { z: { downAtOrBelow: 1.1 } }))).toEqual([2, 128]);
+    // Control: the same number in a G21 file is 0.04 mm, which is down at 0.05.
+    expect(kinds(parse('G21\nG0 Z0.04\nG1 X1 F600\n', { z: { downAtOrBelow: 0.05 } }))).toEqual([2, 128]);
+  });
 });
 
 describe('the pen option never changes files it does not apply to', () => {
