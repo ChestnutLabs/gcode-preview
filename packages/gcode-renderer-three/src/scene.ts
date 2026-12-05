@@ -1840,8 +1840,8 @@ export class ToolpathRenderer {
     const subtractive = this.ir !== null && this.ir.segments.count > 0 && !this.irHasExtrude;
     for (const name of ['bedSurface', 'bedSurfaceEdge']) {
       const mesh = group.getObjectByName(name) as Mesh | undefined;
-      const m = mesh?.material as MeshBasicMaterial | undefined;
-      if (mesh === undefined || m === undefined) continue;
+      if (mesh === undefined) continue;
+      const m = mesh.material as MeshBasicMaterial; // both plate factories (build-volume.ts) pass a MeshBasicMaterial
       // The themed look is remembered on first change, so a later FDM file on the same volume restores it.
       const base = (mesh.userData.plateBase ??= { opacity: m.opacity, transparent: m.transparent }) as {
         opacity: number;
