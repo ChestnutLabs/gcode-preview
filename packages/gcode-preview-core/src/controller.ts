@@ -1054,7 +1054,18 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
       const wire = { ...options.parseDefaults, ...opts };
       // A bad `plate` ends like a bad input does (parse-error, `{ ok: false }`), never a throw: the adapters
       // call this from watchers and effects, where a throw would be uncaught. null/unset = no plate asked for.
-      if (wire.plate != null) assertPlateIndex(wire.plate, 'the plate parse option');
+      if (wire.plate != null) {
+        try {
+          assertPlateIndex(wire.plate, 'the plate parse option');
+        } catch (cause) {
+          throw new ParseSessionError(
+            'E_PARSE_OPTION',
+            cause instanceof Error ? cause.message : String(cause),
+            undefined,
+            { cause }
+          );
+        }
+      }
       let toSend: Uint8Array | Blob;
       if (!(input instanceof ArrayBuffer)) toSend = input;
       else {

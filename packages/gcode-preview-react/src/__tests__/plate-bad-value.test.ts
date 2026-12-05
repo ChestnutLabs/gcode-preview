@@ -39,7 +39,7 @@ describe('react <GcodePreview plate> with a bad value (#613 F3)', () => {
     await act(async () => root.render(el(new Uint8Array(1_000), 1.5)));
     await settle();
     expect(parseErrors.map((e) => `${e.code}:${e.message}`)).toEqual([
-      'E_UNKNOWN:the plate parse option must be a whole number >= 0 (got 1.5)'
+      'E_PARSE_OPTION:the plate parse option must be a whole number >= 0 (got 1.5)'
     ]);
     expect(SuiteStubWorker.plates).toHaveLength(0);
     expect(ready).toHaveLength(0);

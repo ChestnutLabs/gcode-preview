@@ -33,10 +33,10 @@ describe('controller: the plate parse option', () => {
     const { c, events } = make();
     const out = await c.parse(new Uint8Array(1_000), { plate: bad as unknown as number });
     const message = `the plate parse option must be a whole number >= 0 (got ${shown})`;
-    expect(out.ok === false && !out.cancelled && out.error.code).toBe('E_UNKNOWN');
+    expect(out.ok === false && !out.cancelled && out.error.code).toBe('E_PARSE_OPTION');
     expect(out.ok === false && !out.cancelled && out.error.message).toBe(message);
     expect(out.ok === false && !out.cancelled && out.error.cause instanceof RangeError).toBe(true);
-    expect(events).toEqual([`parse-error:E_UNKNOWN:${message}`]);
+    expect(events).toEqual([`parse-error:E_PARSE_OPTION:${message}`]);
     expect(c.getState().parsing).toBe(false);
     expect(SuiteStubWorker.plates).toHaveLength(0);
     // The session is not wedged: the next parse completes.
@@ -48,7 +48,7 @@ describe('controller: the plate parse option', () => {
     const { c, events } = make({ plate: 2.5 });
     const out = await c.parse(new Uint8Array(1_000));
     expect(out.ok).toBe(false);
-    expect(events).toEqual(['parse-error:E_UNKNOWN:the plate parse option must be a whole number >= 0 (got 2.5)']);
+    expect(events).toEqual(['parse-error:E_PARSE_OPTION:the plate parse option must be a whole number >= 0 (got 2.5)']);
     c.dispose();
   });
 

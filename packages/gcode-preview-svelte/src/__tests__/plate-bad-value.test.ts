@@ -9,7 +9,7 @@ import { SuiteStubWorker } from '@chestnutlabs/gcode-preview-core/testing';
 import { createGcodePreview } from '../index';
 
 describe('svelte parse with a bad plate (#613 F3)', () => {
-  it('resolves { ok: false } with E_UNKNOWN and does not throw; the store stays usable', async () => {
+  it('resolves { ok: false } with E_PARSE_OPTION and does not throw; the store stays usable', async () => {
     const preview = createGcodePreview({ createWorker: () => new SuiteStubWorker() });
     const seen: string[] = [];
     preview.onEvent((e) => {
@@ -18,7 +18,7 @@ describe('svelte parse with a bad plate (#613 F3)', () => {
     SuiteStubWorker.plates.length = 0;
     const out = await preview.parse(new Uint8Array(1_000), { plate: 1.5 });
     expect(out.ok).toBe(false);
-    expect(seen).toEqual(['E_UNKNOWN:the plate parse option must be a whole number >= 0 (got 1.5)']);
+    expect(seen).toEqual(['E_PARSE_OPTION:the plate parse option must be a whole number >= 0 (got 1.5)']);
     expect(SuiteStubWorker.plates).toHaveLength(0);
     expect((await preview.parse(new Uint8Array(1_000))).ok).toBe(true);
   });

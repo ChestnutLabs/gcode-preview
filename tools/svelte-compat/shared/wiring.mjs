@@ -416,6 +416,19 @@ export function registerWiring({ describe, it, expect, beforeEach, svelte, expec
       m.unmount();
     });
 
+    it('a bad plate prop with a source ends in one parseerror E_PARSE_OPTION, posts nothing, throws nothing (#613)', async () => {
+      const got = [];
+      SuiteStubWorker.plates.length = 0;
+      const m = mountP({}, { parseerror: (e) => got.push(e.detail.code + ':' + e.detail.message) });
+      await settle();
+      // Set after mount: a parse-error raised in the constructor would precede Svelte 4's listeners (#520).
+      await m.set({ source: new Uint8Array(1_000), plate: 1.5 });
+      expect(got).toEqual(['E_PARSE_OPTION:the plate parse option must be a whole number >= 0 (got 1.5)']);
+      expect(calls('ctl.parse')).toEqual(['ctl.parse("Uint8Array(1000)",{"plate":1.5})']);
+      expect(SuiteStubWorker.plates).toHaveLength(0);
+      m.unmount();
+    });
+
     it('progressStaleAfterMs and progressClock reach the controller options; unset is null (#614)', async () => {
       const bare = mountP();
       await settle();
