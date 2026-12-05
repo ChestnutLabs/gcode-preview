@@ -1,5 +1,34 @@
 # @chestnutlabs/toolpath-core
 
+## 0.26.0
+
+### Minor Changes
+
+- [#644](https://github.com/ChestnutLabs/gcode-preview/pull/644) [`4a9686d`](https://github.com/ChestnutLabs/gcode-preview/commit/4a9686d7a0e167be74c29fa17da972fa62c10b4d) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Switch the plate of a multi-plate `.gcode.3mf` without sending the file again.
+
+  ```ts
+  await controls.selectPlate(2); // Promise<ParseOutcome>: parse(retainedSource, { ...lastOptions, plate: 2 })
+  state.plates; // { list: [{ index, name }, …], parsed: 2 }, or null for a file without plates
+  ```
+
+  `selectPlate(n)` re-parses the source the preview kept, with the options of the last parse. It costs one plate parse
+  and uses the same last-wins path as `parse()`: a newer call supersedes an older one (`{ ok: false, cancelled: true }`).
+  A bad index (not a whole number >= 0) throws `RangeError`.
+
+  A `File` is kept automatically, at no memory cost. Bytes (`Uint8Array` / `ArrayBuffer`) are handed to the worker, so the
+  preview keeps one only when you opt in with the controller option `retainSource: 'copy'`. Without it, `selectPlate`
+  resolves `{ ok: false, error: { code: 'E_NO_RETAINED_SOURCE' } }` and nothing changes. The new code is a `fault` in
+  `@chestnutlabs/toolpath-core` (`ERROR_CODES` grows from 64 to 65).
+
+  Every adapter gets a reactive `plate` (prop, or attribute on `<gcode-preview>`): set with `source` it is the plate that
+  parse loads, changed later it calls `selectPlate`, unchanged it does nothing. Each also takes `retainSource`
+  (`retain-source="copy"` on the element, read once at creation). `GcodePreviewState` gains `plates`, and
+  `@chestnutlabs/gcode-preview-core/testing` adds `selectPlate` and `plates` to `REQUIRED_CONTROLS` / `REQUIRED_STATE_KEYS`,
+  a `setPlate` seam on the component conformance harness, and `SuiteStubWorker.plates`. A `Blob` is not a supported source
+  type; use a `File`.
+
+- [#640](https://github.com/ChestnutLabs/gcode-preview/pull/640) [`ab8d671`](https://github.com/ChestnutLabs/gcode-preview/commit/ab8d6717a00c0f241a9353f20b02cad048e28892) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Parse warnings can carry `params`: the numbers and names in their message, so you can write your own (for example, translated) text without parsing the English `message`. Five codes have them: `canned-cycle-repeat-limit` (`l`, `limit`, `left`, `repeats`), `unsupported-command` (`command`), `pen-state-conflict` (`trigger`), `line-too-long` (`length`, `limit`) and `layers-partially-inferred` (`paths`). `WARNING_PARAM_KEYS` in `@chestnutlabs/toolpath-core` lists them. A code that repeats is still reported once: `params` describe its first occurrence, as `message` and `srcByte` already do. `params` is a new optional field, and warnings without it are unchanged. Code that deep-compares whole warning objects will see the extra key on these five codes.
+
 ## 0.25.0
 
 ### Minor Changes

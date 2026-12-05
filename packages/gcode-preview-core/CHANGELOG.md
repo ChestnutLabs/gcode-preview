@@ -1,5 +1,68 @@
 # @chestnutlabs/gcode-preview-core
 
+## 0.26.0
+
+### Minor Changes
+
+- [#639](https://github.com/ChestnutLabs/gcode-preview/pull/639) [`c503a0d`](https://github.com/ChestnutLabs/gcode-preview/commit/c503a0de5666d96847a201fda67d20e5d90e9bb7) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - The preview components now report the render diagnostics and the mapped live-progress position as events, and can run the progress stale tick themselves. `render-stats` (React `onRenderStats`, Svelte `renderstats`) delivers a frozen snapshot equal to what `controls.getRenderStats()` returns; `mapped-progress` (`onMappedProgress`, `mappedprogress`) delivers a result equal to what `observeProgress()` / `tickProgress()` return (compare by value: a framework may wrap the object), and now also fires for each tick of the internal timer. The new options `progressStaleAfterMs` (ms, a finite number of 0 or more) and `progressClock` (`() => number`, default `Date.now`) turn on one internal interval while observations arrive: it stops once the position is stale and is cleared by `clearProgress()`, a new parse and dispose, and with the option unset no timer exists. A clock that disagrees with the observations' `timestampMs` (more than 5 s behind, or more than a day ahead) keeps the timer off and adds a `progress-clock-mismatch` record to `state.disclosures`. A non-number `progressStaleAfterMs` or a non-function `progressClock` throws `RangeError`; `null` means unset. Core gains the `mapped-progress` `PreviewEvent` member and the two `PreviewControllerOptions` fields. `@chestnutlabs/gcode-preview-vue` exports the `GcodePreviewExposed` type for a template ref to `<GcodePreview>`, so `ref.value?.preview.controls` needs no cast; React's `ref` already has the `GcodePreviewHandle` type. On `<gcode-preview>` the two options are properties only.
+
+- [#641](https://github.com/ChestnutLabs/gcode-preview/pull/641) [`eb6fa5e`](https://github.com/ChestnutLabs/gcode-preview/commit/eb6fa5e9910b421f20f7f5463f3eb037645deb5f) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - The interactive viewer now takes `createGeometryWorker`, so `createInlineGeometryWorker` keeps tube building parallel
+  on esbuild and plain Rollup there too, not only in `renderStill` and `ToolpathRenderer`.
+
+  ```ts
+  import { createInlineGeometryWorker } from '@chestnutlabs/gcode-renderer-three/inline-worker';
+
+  // <GcodePreview rendererOptions={{ createGeometryWorker: createInlineGeometryWorker }} />  (Vue, React, Svelte)
+  // el.rendererOptions = { createGeometryWorker: createInlineGeometryWorker };                (<gcode-preview>)
+  // createPreviewController({ renderer: { createGeometryWorker: createInlineGeometryWorker } })
+  ```
+
+  `null` or no value keeps the default worker. `geometryConcurrency: 'off'` still makes no workers, so a factory you
+  pass is not called. A value that is not a function throws `TypeError` when the viewer is created. Before, the option
+  was a TypeScript error and plain JavaScript ignored it: on those bundlers the viewer built its tubes on the main
+  thread, with a `pool→serial-tubes` disclosure.
+
+  `@chestnutlabs/gcode-preview-core/testing` adds `PREVIEW_RENDERER_OPTION_KEYS` (the frozen list of options every
+  adapter passes through) and `runRendererOptionsSuite`, a portable case that checks each of them reaches the renderer.
+  The adapters guide has a new table of every `rendererOptions` key.
+
+- [#655](https://github.com/ChestnutLabs/gcode-preview/pull/655) [`a4bf29f`](https://github.com/ChestnutLabs/gcode-preview/commit/a4bf29fafdbbc265f4d771c7fa2cfddc43c01bfb) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Core exports a new `ParseInput` type (`Uint8Array | ArrayBuffer | Blob`), re-exported by the Vue, React, Svelte and element packages and used for `parse()` and every component `source`, so the accepted inputs are spelled once. `parse()` and the `source` of every preview component now accept a `Blob` as well as a `Uint8Array`, an `ArrayBuffer` or a `File`. Like a `File`, a `Blob` is kept automatically for `controls.selectPlate(n)` (a handle, no copy) and its size is reported in `parse-started`. Re-parsing an `ArrayBuffer` that was already handed to the worker now ends with `E_POST_FAILED` (the original error on `cause`), the same as for a `Uint8Array`, instead of `E_UNKNOWN`; the preview keeps working. The message for a non-object input now reads "parse input must be a Uint8Array, ArrayBuffer or Blob".
+
+- [#658](https://github.com/ChestnutLabs/gcode-preview/pull/658) [`e9bdff3`](https://github.com/ChestnutLabs/gcode-preview/commit/e9bdff3797a2ab576e9d6e2c42acd8a4300296db) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - One rule for a plate index: a whole number >= 0. `controls.selectPlate(n)` still throws `RangeError` for anything else, and now setting the `<gcode-preview>` `plate` property to anything but a whole number >= 0 or `null` throws `RangeError` too (a bad `plate` attribute in markup is still ignored). **Behaviour change for a released option:** `parse(source, { plate })` (and a `plate` in `parseDefaults`) with a value that is not a whole number >= 0 (`1.5`, `-1`, `NaN`, `Infinity`, a string) used to be ignored for a plain file and end `E_CONTAINER_NO_PAYLOAD` for a container. It now ends like any bad parse input: a `parse-error` event with `E_PARSE_OPTION` and a message naming the plate, `{ ok: false }`, and nothing sent to the worker. It does not throw, so the `plate` prop on the Vue, React and Svelte components (and the element) reaches `onParseError` / `parse-error` instead of an uncaught exception in a watcher or effect. `null` or unset still means no plate was asked for, and a whole number past the last plate is still `E_CONTAINER_NO_PAYLOAD`.
+
+- [#644](https://github.com/ChestnutLabs/gcode-preview/pull/644) [`4a9686d`](https://github.com/ChestnutLabs/gcode-preview/commit/4a9686d7a0e167be74c29fa17da972fa62c10b4d) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Switch the plate of a multi-plate `.gcode.3mf` without sending the file again.
+
+  ```ts
+  await controls.selectPlate(2); // Promise<ParseOutcome>: parse(retainedSource, { ...lastOptions, plate: 2 })
+  state.plates; // { list: [{ index, name }, …], parsed: 2 }, or null for a file without plates
+  ```
+
+  `selectPlate(n)` re-parses the source the preview kept, with the options of the last parse. It costs one plate parse
+  and uses the same last-wins path as `parse()`: a newer call supersedes an older one (`{ ok: false, cancelled: true }`).
+  A bad index (not a whole number >= 0) throws `RangeError`.
+
+  A `File` is kept automatically, at no memory cost. Bytes (`Uint8Array` / `ArrayBuffer`) are handed to the worker, so the
+  preview keeps one only when you opt in with the controller option `retainSource: 'copy'`. Without it, `selectPlate`
+  resolves `{ ok: false, error: { code: 'E_NO_RETAINED_SOURCE' } }` and nothing changes. The new code is a `fault` in
+  `@chestnutlabs/toolpath-core` (`ERROR_CODES` grows from 64 to 65).
+
+  Every adapter gets a reactive `plate` (prop, or attribute on `<gcode-preview>`): set with `source` it is the plate that
+  parse loads, changed later it calls `selectPlate`, unchanged it does nothing. Each also takes `retainSource`
+  (`retain-source="copy"` on the element, read once at creation). `GcodePreviewState` gains `plates`, and
+  `@chestnutlabs/gcode-preview-core/testing` adds `selectPlate` and `plates` to `REQUIRED_CONTROLS` / `REQUIRED_STATE_KEYS`,
+  a `setPlate` seam on the component conformance harness, and `SuiteStubWorker.plates`. A `Blob` is not a supported source
+  type; use a `File`.
+
+### Patch Changes
+
+- [#660](https://github.com/ChestnutLabs/gcode-preview/pull/660) [`4b30183`](https://github.com/ChestnutLabs/gcode-preview/commit/4b301836e83634f8fab7860a0e4593da0862a21d) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - For an external harness author using the `/testing` subpaths: the `Matchers` your `expect` must satisfy now includes `toStrictEqual` (vitest and jest already have it); the model `autoFrameOnResize` case now fails a harness without `resize` instead of skipping; and `MountedComponent.setSource` accepts a `Blob`, which a new conformance case passes through the component's `source` prop.
+
+- Updated dependencies [[`597c44f`](https://github.com/ChestnutLabs/gcode-preview/commit/597c44f0b5bcf51c9f30987eed96da9fe2bfb67f), [`19282cd`](https://github.com/ChestnutLabs/gcode-preview/commit/19282cd469fe9fe2f4633b9578f29039c8df5987), [`0627cad`](https://github.com/ChestnutLabs/gcode-preview/commit/0627cad935a318746efbe4d08d92c6795eb7fd6f), [`26b2fb0`](https://github.com/ChestnutLabs/gcode-preview/commit/26b2fb09a8525504449534b3df6c708d7e7d5f0d), [`2e22002`](https://github.com/ChestnutLabs/gcode-preview/commit/2e220024fea8747c9d906fff22edbb9c30fd985c), [`4a9686d`](https://github.com/ChestnutLabs/gcode-preview/commit/4a9686d7a0e167be74c29fa17da972fa62c10b4d), [`ab8d671`](https://github.com/ChestnutLabs/gcode-preview/commit/ab8d6717a00c0f241a9353f20b02cad048e28892)]:
+  - @chestnutlabs/gcode-renderer-three@0.26.0
+  - @chestnutlabs/gcode-parser@0.26.0
+  - @chestnutlabs/toolpath-core@0.26.0
+  - @chestnutlabs/gcode-renderer-2d@0.26.0
+
 ## 0.25.0
 
 ### Minor Changes
