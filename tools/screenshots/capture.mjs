@@ -104,17 +104,20 @@ async function settle(page, quietMs = 800) {
  * Fetch a corpus file from the demo's served test-data root and parse it through the published
  * controller (`preview.parse`). The result's neutral IR is kept on `window.__ir` for framing math.
  */
-async function loadFixture(page, file) {
-  const err = await page.evaluate(async (f) => {
-    const res = await fetch(f);
-    if (!res.ok) return `fixture not served (${res.status}): ${f}`;
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    window.__fileBytes = bytes.byteLength;
-    const outcome = await window.viewer.preview.parse(bytes);
-    if (!outcome.ok) return `parse failed: ${outcome.error?.message}`;
-    window.__ir = outcome.result.ir;
-    return null;
-  }, file);
+async function loadFixture(page, file, parseOptions) {
+  const err = await page.evaluate(
+    async ({ f, opts }) => {
+      const res = await fetch(f);
+      if (!res.ok) return `fixture not served (${res.status}): ${f}`;
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      window.__fileBytes = bytes.byteLength;
+      const outcome = await window.viewer.preview.parse(bytes, opts);
+      if (!outcome.ok) return `parse failed: ${outcome.error?.message}`;
+      window.__ir = outcome.result.ir;
+      return null;
+    },
+    { f: file, opts: parseOptions }
+  );
   if (err) throw new Error(err);
   await settle(page);
 }
@@ -166,7 +169,7 @@ async function driveToolpath(page, shot) {
   // The Lab auto-loads its default fixture; let that finish before we swap in ours.
   await page.waitForFunction(() => window.viewer.preview.getState().segmentCount > 0, null, { timeout: 60000 });
   await installProbe(page);
-  await loadFixture(page, shot.file);
+  await loadFixture(page, shot.file, shot.parseOptions);
 
   const color = expandColor(shot.color);
 
@@ -273,7 +276,8 @@ async function driveToolpath(page, shot) {
           const cx = (b.min.x + b.max.x) / 2,
             cy = (b.min.y + b.max.y) / 2,
             cz = (b.min.z + b.max.z) / 2;
-          const radius = Math.max(10, Math.hypot(b.max.x - cx, b.max.y - cy, b.max.z - cz));
+          // `distance` (optional, default 1) scales the camera distance: < 1 moves in on a small drawing.
+          const radius = Math.max(10, Math.hypot(b.max.x - cx, b.max.y - cy, b.max.z - cz)) * (shot.distance ?? 1);
           const t = { x: cx, y: cz, z: -cy };
           place({ x: t.x - radius * 1.75, y: t.y + radius * 1.05, z: t.z + radius * 2.05 }, t);
         }

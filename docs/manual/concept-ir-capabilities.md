@@ -50,6 +50,15 @@ file then turns out to be a 3D-printer file (FDM codes appear after a pen-down m
 `inferred` and a `pen-state-conflict` warning says how many segments were drawn as strokes. The
 details and the option shapes are in [Motion coverage](../compatibility/gcode-motion-coverage.md).
 
+![A pen plotter drawing, a rectangle and a circle in pink with blue pen-up moves between them](../media/pen-plotter-strokes.png)
+
+*The servo-pen sample loaded with `parseOptions: { pen: { servo: { downAngles: [20, 40] } } }`: pen-down
+strokes are cuts (pink), pen-up moves stay travel (blue). In the Feature Lab, pick "Pen plotter (servo pen)"
+or "Pen plotter (Z-lift pen)" under CNC / laser; both load with the option already set.*
+
+For a Z-lift pen, `pen.z.downAtOrBelow` is always in **millimetres**, even in a `G20` (inch) file: it is
+compared with the converted Z. A pen that lifts at 0.05 in needs `{ z: { downAtOrBelow: 1.27 } }`, not `0.05`.
+
 The same rule governs computed geometry. When a file uses the RS274NGC programming layer (parameters,
 expressions, loops, subroutines — see [Parametric programs](concept-parametric-programs.md)), the
 interpreter *computes* the coordinates rather than inferring them, so a clean run reports
