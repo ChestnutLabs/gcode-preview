@@ -162,7 +162,8 @@ are now closed:
   has no image of its own, because the old shots showed it until this release and it is a pin, not a new feature.
 - **v0.25.0 review.** New rows for disclosure records, the inline geometry worker, pen-plotter pen state, the
   file-wide program budget, `detectPreviewKind`, `renderStill` `encode`, in-thread parsing and the error-code contract.
-  Only pen state has a picture worth adding (still open, see its row); the others are data contracts or build paths.
+  Only pen state had a picture worth adding; it is now covered (`pen-plotter-strokes`, see its row). The others are
+  data contracts or build paths.
 - **Reproducibility / release gate:** `docs:shots` (capability renders) and `docs:shots:app` (app-UI)
   regenerate the media; the RELEASE_REVIEW Visual disposition now explicitly covers app-UI + live-demo
   parity so a future cut can't advertise a stale UI (see the release template).
@@ -278,7 +279,7 @@ are now closed:
 | `( … )` comments ignored on plain lines (#544) | ✅ | ❌ | — | — | — | motion-coverage | not visually meaningful: a parse correctness fix (no stray move), nothing new to show |
 | Cut moves frame the work (CNC/laser/plotter `bounds`, #575; travel-only framing, see-through plate and no contact shadow for files with no printing moves, #580/#587) | ✅ | Feature Lab (Easel CNC sample) | `app-cnc-cut-framing` | — | — | concept-dialects-containers + guide-looks-lens-plate | covered — the shot shows the camera centred on the work and the plate see-through, with Travel moves off and Cut moves on (#597). The doc-theme CNC renders (`cnc-cut-vs-rapid`, `parametric-bolt-circle`) set their own camera and use no plate; `cnc-cut-vs-rapid` re-rendered byte-identical and `parametric-bolt-circle` was regenerated (the plunge strokes at the hole ends are now cut-coloured, #597) |
 | Canned-cycle preliminary Z-up move (#569) | ✅ | ❌ | — | — | — | concept-dialects-containers | not visually meaningful: one short vertical travel segment at a hole's start, no new control or panel |
-| Pen-plotter pen state (`parseOptions.pen`: `M280` servo angle or Z height, #619) | ✅ | ❌ | — | — | — | concept-ir-capabilities | needs screenshot (pen-down strokes as cuts vs pen-up travel) + needs demo exposure |
+| Pen-plotter pen state (`parseOptions.pen`: `M280` servo angle or Z height, #619) | ✅ | ✅ (Feature Lab: "Pen plotter (Z-lift pen)" / "(servo pen)", loaded with the option set) | `pen-plotter-strokes` | — | gallery (CNC) | concept-ir-capabilities (incl. `downAtOrBelow` in mm under `G20`) | covered (media + Feature Lab samples + manual + gallery); no README mention by design (opt-in, experimental) |
 | File-wide program budget (`maxProgramIterations` shared by canned-cycle `L` repeats and O-word loops, #628) | ✅ | ❌ | — | mention | — | concept-parametric-programs | not visually meaningful: a parse bound, reported as a `canned-cycle-repeat-limit` warning |
 | Validation tiers (validated vs experimental) | ✅ | validate page | — | ✅ (prose) | gallery (CNC) | compatibility | not visually meaningful (prose/table) |
 | Parametric RS274NGC programs (params/expr/O-word/subs) | ✅ | ✅ (fixture) | `parametric-bolt-circle` | ✅ | gallery (CNC) | concept-parametric-programs | covered — demo fixture + media + README + gallery (program paired with geometry) |

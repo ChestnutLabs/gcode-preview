@@ -105,3 +105,35 @@ export const RELATED_DEMOS = [
   { href: 'validate.html', label: 'Validate' },
   { href: 'still.html', label: 'Headless still' }
 ];
+
+/**
+ * Feature-Lab-only samples. Pen state is opt-in (`parseOptions.pen`), so these carry the option the Lab hands to
+ * `preview.parse(bytes, fx.parseOptions)`. They are NOT in FIXTURE_GROUPS: the framework showcases list that array
+ * and do not pass `parseOptions`, so they would draw the plotter as all-travel. The angles and Z threshold are
+ * machine-specific values for these two files.
+ */
+const PLOTTER_GROUP_ITEMS = [
+  {
+    id: 'plotter-z-pen',
+    label: 'Pen plotter (Z-lift pen)',
+    path: 'fixtures/cnc/plotter-z-pen.gcode',
+    parseOptions: { pen: { z: { downAtOrBelow: 0 } } },
+    blurb:
+      'A pen that lifts on Z. Loaded with pen.z.downAtOrBelow = 0, so pen-down strokes are cuts and pen-up moves stay travel.'
+  },
+  {
+    id: 'plotter-servo-pen',
+    label: 'Pen plotter (servo pen)',
+    path: 'fixtures/cnc/plotter-servo-pen.gcode',
+    parseOptions: { pen: { servo: { downAngles: [20, 40] } } },
+    blurb: 'A pen on an M280 servo. Loaded with pen.servo.downAngles = [20, 40].'
+  }
+];
+
+/** FIXTURE_GROUPS plus the plotter samples, appended to the "CNC / laser" group. For the Feature Lab only. */
+export const LAB_FIXTURE_GROUPS = FIXTURE_GROUPS.map((g) =>
+  g.group === 'CNC / laser' ? { ...g, items: [...g.items, ...PLOTTER_GROUP_ITEMS] } : g
+);
+
+/** Flat lookup by id over LAB_FIXTURE_GROUPS. */
+export const LAB_FIXTURE_BY_ID = Object.fromEntries(LAB_FIXTURE_GROUPS.flatMap((g) => g.items.map((i) => [i.id, i])));
