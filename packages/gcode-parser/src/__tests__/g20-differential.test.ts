@@ -7,8 +7,10 @@
  * Fixtures: every hand-written CNC/plotter fixture in test-data/fixtures/cnc (canned cycles with R/Q/L/P,
  * servo pen with I/J arcs, Z pen, the G20 router with G3 arcs), plus one inline program for the words those
  * files never use: R-form arcs, a non-zero K offset in the XZ plane, E and a G92 offset.
- * The parametric `bolt-circle.ngc` is left out: its numbers sit inside expressions, so a word rewrite would
- * not produce a true twin.
+ * The parametric `bolt-circle.ngc` keeps its lengths in `#<name> = N` assignments. Parameters carry no unit
+ * (the word that reads one takes it in the active unit), so its twin also scales the assignments the case
+ * names as lengths and leaves counts and angles alone. A literal inside a bracketed word (`X[#<w> + 5]`) is
+ * covered by a hand-scaled inline pair, because no rewrite can tell a length literal from a divisor there.
  *
  * The rewrite list below is this test's own literal list of length words (LinuxCNC / Marlin), not the
  * parser's constant: P (dwell / servo pin), L (repeats), S (speed / angle), T, G, M, N are never scaled.
@@ -23,9 +25,14 @@ import { parseGcodeToIR, type ParseOptions } from '../index';
 const cncDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'test-data', 'fixtures', 'cnc');
 const LENGTH_WORDS = new Set(['X', 'Y', 'Z', 'I', 'J', 'K', 'R', 'Q', 'F', 'E']);
 const WORD = /([A-Za-z])\s*([-+]?(?:\d+\.?\d*|\.\d+))/g;
+/** A named-parameter assignment to a plain number: `#<cx> = 60`. */
+const PARAM_SET = /#<(\w+)>\s*=\s*([-+]?(?:\d+\.?\d*|\.\d+))/g;
 
-/** Rewrite one program into the other unit: scale the length words of the code part and swap G20/G21. */
-function twin(src: string, to: 'in' | 'mm'): string {
+/**
+ * Rewrite one program into the other unit: scale the length words of the code part, and the assignments to
+ * the named `lengthParams`, and swap G20/G21.
+ */
+function twin(src: string, to: 'in' | 'mm', lengthParams: readonly string[] = []): string {
   const factor = to === 'in' ? 1 / 25.4 : 25.4;
   const from = to === 'in' ? 21 : 20;
   const target = to === 'in' ? 20 : 21;
@@ -36,7 +43,10 @@ function twin(src: string, to: 'in' | 'mm'): string {
     const cut = [semi, paren].filter((i) => i !== -1).reduce((a, b) => Math.min(a, b), line.length);
     const code = line.slice(0, cut);
     const rest = line.slice(cut);
-    const out = code.replace(WORD, (word, letter: string, num: string) => {
+    const params = code.replace(PARAM_SET, (set, name: string, num: string) =>
+      lengthParams.includes(name) ? `#<${name}> = ${(Number(num) * factor).toPrecision(17)}` : set
+    );
+    const out = params.replace(WORD, (word, letter: string, num: string) => {
       const L = letter.toUpperCase();
       if (L === 'G' && Number(num) === from) {
         declared = true;
@@ -104,9 +114,14 @@ interface Case {
   opts?: ParseOptions;
   /** Literal segment count of the mm parse, so an empty or truncated parse can never pass as "equal". */
   segments: number;
+  /** Named parameters that hold lengths: their `#<name> = N` assignments are scaled with the words. */
+  lengthParams?: readonly string[];
+  /** A hand-written twin, for a program no rewrite can convert. */
+  twinSrc?: string;
 }
 
-const fixture = (name: string): string => readFileSync(join(cncDir, name), 'utf8');
+const fixture = (name: string, dir = cncDir): string => readFileSync(join(dir, name), 'utf8');
+const parametricDir = join(cncDir, '..', 'parametric');
 
 /** The words the fixtures never use: an R-form arc, a non-zero K in G18, E and a G92 offset. */
 const INLINE = [
@@ -122,6 +137,33 @@ const INLINE = [
   'G1 X5 Y5 E2.5 F600', // E under G20 is scaled too
   'G1 X10 Y5 E1.25',
   'G0 Z3'
+].join('\n');
+
+/**
+ * Literals inside bracketed words. In the inch twin each LENGTH literal is divided by 25.4 by hand; the
+ * divisor 10 in Z and the multiplier 2 in Y are plain numbers and stay. Every length is non-zero.
+ */
+const PARAM_INLINE_MM = [
+  'G21 G90 G17',
+  'S12000 M3', // spindle on: the G1/G2 moves are cuts, so bounds are real
+  '#<w> = 20',
+  'G0 X0 Y0 Z2',
+  'G1 Z-1 F300',
+  'G1 X[#<w> + 5] Y[#<w> * 2 - 7.5]',
+  'G2 X[#<w> + 15] Y[#<w> * 2 - 7.5] I[5] J0',
+  'G1 Z[-#<w> / 10]',
+  'G0 Z2'
+].join('\n');
+const PARAM_INLINE_IN = [
+  'G20 G90 G17',
+  'S12000 M3', // spindle on: the G1/G2 moves are cuts, so bounds are real
+  '#<w> = [20 / 25.4]',
+  'G0 X0 Y0 Z[2 / 25.4]',
+  'G1 Z[-1 / 25.4] F[300 / 25.4]',
+  'G1 X[#<w> + [5 / 25.4]] Y[#<w> * 2 - [7.5 / 25.4]]',
+  'G2 X[#<w> + [15 / 25.4]] Y[#<w> * 2 - [7.5 / 25.4]] I[5 / 25.4] J0',
+  'G1 Z[-#<w> / 10]',
+  'G0 Z[2 / 25.4]'
 ].join('\n');
 
 const CASES: Case[] = [
@@ -146,13 +188,27 @@ const CASES: Case[] = [
     written: 'in',
     segments: 89
   },
-  { name: 'inline R/K/E/G92 program', src: INLINE, written: 'mm', segments: 118 }
+  { name: 'inline R/K/E/G92 program', src: INLINE, written: 'mm', segments: 118 },
+  {
+    name: 'bolt-circle.ngc (length parameters, while-loop, subroutine)',
+    src: fixture('bolt-circle.ngc', parametricDir),
+    written: 'mm',
+    lengthParams: ['cx', 'cy', 'r', 'half', '_zsafe', '_zcut'],
+    segments: 34
+  },
+  {
+    name: 'inline literals inside bracketed words (hand-scaled twin)',
+    src: PARAM_INLINE_MM,
+    written: 'mm',
+    twinSrc: PARAM_INLINE_IN,
+    segments: 37
+  }
 ];
 
 describe('#578 differential: a G21 program and its G20 twin parse to the same millimetre IR', () => {
   for (const c of CASES) {
     it(c.name, () => {
-      const other = twin(c.src, c.written === 'mm' ? 'in' : 'mm');
+      const other = c.twinSrc ?? twin(c.src, c.written === 'mm' ? 'in' : 'mm', c.lengthParams);
       const mmSrc = c.written === 'mm' ? c.src : other;
       const inSrc = c.written === 'mm' ? other : c.src;
       const opts = c.opts ?? {};
@@ -194,5 +250,14 @@ describe('#578 differential: a G21 program and its G20 twin parse to the same mi
     expect(words.L).toBe(3);
     expect(words.S).toBe(90);
     expect(words.T).toBe(1);
+  });
+
+  it('the rewrite scales only the named length parameters', () => {
+    const lines = twin('G21\n#<r> = 25.4\n#<n> = 8\n#<_z> = -12.7\nG1 X[#<r>] F254', 'in', ['r', '_z']).split('\n');
+    expect(Number(lines[1].split('=')[1])).toBeCloseTo(1, 12);
+    expect(lines[2]).toBe('#<n> = 8');
+    expect(Number(lines[3].split('=')[1])).toBeCloseTo(-0.5, 12);
+    expect(lines[4].startsWith('G1 X[#<r>] F')).toBe(true);
+    expect(Number(lines[4].split('F')[1])).toBeCloseTo(10, 12);
   });
 });
