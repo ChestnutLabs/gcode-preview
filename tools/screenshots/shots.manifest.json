@@ -62,9 +62,11 @@
       "class": "feature-proof",
       "file": "fixtures/cnc/plotter-servo-pen.gcode",
       "parseOptions": { "pen": { "servo": { "downAngles": [20, 40] } } },
-      "distance": 0.85,
+      "distance": 0.52,
+      "lift": 3,
+      "captureScale": 1,
       "quality": "lines",
-      "color": { "mode": "moveKind", "cut": [0.95, 0.45, 0.6], "travel": [0.3, 0.55, 0.65], "fallback": [0.6, 0.6, 0.6] },
+      "color": { "mode": "moveKind", "cut": [0.95, 0.1, 0.4], "travel": [0.1, 0.35, 1.0], "fallback": [0.6, 0.6, 0.6] },
       "travel": true,
       "caption": "A pen plotter drawing with parseOptions.pen set: the pen-down strokes (a rectangle and a circle) are cuts in pink, the pen-up moves between them are travel in blue.",
       "alt": "A pen plotter toolpath of a rectangle and a circle drawn in pink, joined by thin blue lines for the moves made with the pen lifted"

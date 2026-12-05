@@ -126,21 +126,24 @@ async function loadFixture(page, file, parseOptions) {
  * A data URL of the live scene via the public `controls.capture()` (sRGB-correct, no repaint hack),
  * rendered at 2x the viewport's CSS size so the documentation images stay crisp.
  */
-function capturePng(page, opts = {}) {
-  return page.evaluate(async (o) => {
-    const cv = document.getElementById('view');
-    const blob = await window.viewer.preview.controls.capture({
-      width: Math.round(cv.clientWidth * 2),
-      height: Math.round(cv.clientHeight * 2),
-      ...o
-    });
-    return await new Promise((res, rej) => {
-      const fr = new FileReader();
-      fr.onload = () => res(fr.result);
-      fr.onerror = () => rej(fr.error);
-      fr.readAsDataURL(blob);
-    });
-  }, opts);
+function capturePng(page, opts = {}, scale = 2) {
+  return page.evaluate(
+    async ({ o, scale }) => {
+      const cv = document.getElementById('view');
+      const blob = await window.viewer.preview.controls.capture({
+        width: Math.round(cv.clientWidth * scale),
+        height: Math.round(cv.clientHeight * scale),
+        ...o
+      });
+      return await new Promise((res, rej) => {
+        const fr = new FileReader();
+        fr.onload = () => res(fr.result);
+        fr.onerror = () => rej(fr.error);
+        fr.readAsDataURL(blob);
+      });
+    },
+    { o: opts, scale }
+  );
 }
 
 /**
@@ -279,7 +282,8 @@ async function driveToolpath(page, shot) {
           // `distance` (optional, default 1) scales the camera distance: < 1 moves in on a small drawing.
           const radius = Math.max(10, Math.hypot(b.max.x - cx, b.max.y - cy, b.max.z - cz)) * (shot.distance ?? 1);
           const t = { x: cx, y: cz, z: -cy };
-          place({ x: t.x - radius * 1.75, y: t.y + radius * 1.05, z: t.z + radius * 2.05 }, t);
+          // `lift` (optional, default 1.05) is the camera height in radii: raise it to look down on a flat drawing.
+          place({ x: t.x - radius * 1.75, y: t.y + radius * (shot.lift ?? 1.05), z: t.z + radius * 2.05 }, t);
         }
       },
       { shot, color, theme }
@@ -347,7 +351,9 @@ async function driveToolpath(page, shot) {
     savePngDataUrl(out, dataUrl);
     return;
   }
-  savePngDataUrl(out, await capturePng(page));
+  // `captureScale` (optional, default 2) lowers the capture resolution for a line-only shot whose 1 px
+  // strokes would otherwise thin out when the gallery downsizes the image.
+  savePngDataUrl(out, await capturePng(page, {}, shot.captureScale ?? 2));
 }
 
 /** Canvas-2D fallback render (2d.html). */
