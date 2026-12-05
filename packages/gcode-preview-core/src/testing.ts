@@ -179,6 +179,8 @@ export class SuiteStubWorker {
   static terminated = 0;
   /** The `plate` option of each parse any SuiteStubWorker was sent, in order (`undefined` when none was set). */
   static plates: (number | undefined)[] = [];
+  /** The `input` of each parse any SuiteStubWorker was sent, in order, as the session posted it (a Blob stays a Blob). */
+  static inputs: unknown[] = [];
   onmessage: ((ev: { data: unknown }) => void) | null = null;
   onerror: ((err: unknown) => void) | null = null;
   /** `ir` overrides the IR every parse returns (default {@link makeTestIR}). */
@@ -188,9 +190,10 @@ export class SuiteStubWorker {
   ) {
     SuiteStubWorker.created++;
   }
-  postMessage(msg: { type: string; id: number; opts?: { plate?: number } }): void {
+  postMessage(msg: { type: string; id: number; input?: unknown; opts?: { plate?: number } }): void {
     if (msg.type === 'parse') {
       SuiteStubWorker.plates.push(msg.opts?.plate);
+      SuiteStubWorker.inputs.push(msg.input);
       queueMicrotask(() => {
         this.onmessage?.({
           data: {
@@ -378,6 +381,7 @@ interface Matchers {
   toBe(v: unknown): void;
   toBeNull(): void;
   toMatchObject(v: object): void;
+  toStrictEqual(v: unknown): void;
   toBeGreaterThan(v: number): void;
   toBeLessThan(v: number): void;
   toBeCloseTo(v: number, numDigits?: number): void;
@@ -1183,9 +1187,9 @@ export interface MountedComponent {
   /**
    * Set the component's `source` prop/property to `bytes` (a declarative source change, not `parse()`), inside
    * the framework's update scope (Part C). Optional in the type so older harnesses compile; the Part C cases
-   * fail with an explicit message without it.
+   * fail with an explicit message without it. A plain `Blob` must reach the component's `source` unchanged.
    */
-  setSource?(bytes: Uint8Array): Promise<void> | void;
+  setSource?(bytes: Uint8Array | Blob): Promise<void> | void;
   /** Set the component's `parseOptions` prop/property, inside the framework's update scope (re-parse parity). */
   setParseOptions?(opts: WireParseOptions | undefined): Promise<void> | void;
   /** Set the component's `plate` prop / attribute, inside the framework's update scope (#613). */
@@ -1715,6 +1719,28 @@ export function runComponentConformanceSuite(name: string, api: TestApi, harness
       await m.setSource(new Uint8Array(1_000));
       await m.settle();
       expect(ready).toBe(2);
+      await m.unmount();
+    });
+
+    it('a plain Blob through the declarative source prop parses and completes; a new Blob re-parses (#655)', async () => {
+      const done: number[] = [];
+      const errors: unknown[] = [];
+      const m = await harness.mount({
+        ...quiet,
+        onReady: (segments) => done.push(segments),
+        onError: (p) => errors.push(p)
+      });
+      if (m.setSource === undefined) throw new Error('harness must implement setSource (Blob source)');
+      const first = SuiteStubWorker.inputs.length;
+      await m.setSource(new Blob([new Uint8Array(1_000)]));
+      await m.settle();
+      expect(JSON.stringify(done)).toBe('[12]');
+      await m.setSource(new Blob([new Uint8Array(2_000)]));
+      await m.settle();
+      expect(JSON.stringify(done)).toBe('[12,12]');
+      expect(errors.length).toBe(0);
+      // The worker was handed the Blob itself (a handle), not bytes the component made of it.
+      expect(JSON.stringify(SuiteStubWorker.inputs.slice(first).map((i) => i instanceof Blob))).toBe('[true,true]');
       await m.unmount();
     });
 

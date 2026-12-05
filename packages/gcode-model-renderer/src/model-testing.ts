@@ -165,7 +165,8 @@ export interface ModelAdapterInstance {
   drawn?(): { objects: number; background: string };
   /**
    * Optional: resize the bound canvas the way the adapter's observer would (the engine's `resize(width, height)`).
-   * Provide it to opt in to the `autoFrameOnResize` guard, together with the `autoFrameOnResize` create option.
+   * Required by the `autoFrameOnResize` guard (together with the `autoFrameOnResize` create option): a harness
+   * without it fails that case.
    */
   resize?(width: number, height: number): void;
 }
@@ -239,6 +240,7 @@ interface Matchers {
   toBe(v: unknown): void;
   toBeNull(): void;
   toMatchObject(v: object): void;
+  toStrictEqual(v: unknown): void;
   toBeGreaterThanOrEqual(v: number): void;
 }
 interface TestApi {
@@ -421,7 +423,7 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
         const a = await harness.create(autoFrameOnResize === undefined ? {} : { autoFrameOnResize });
         if (!a.resize) {
           await a.dispose();
-          return null; // this adapter's harness does not opt in
+          throw new Error('harness must implement resize (autoFrameOnResize)');
         }
         a.resize(1200, 400);
         await a.controls.setSource(makeStlModelSource());
@@ -436,13 +438,12 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
         return { before, after };
       };
       const off = await poses(false);
-      if (off === null) return;
       expect(off.before).not.toBe('none');
       expect(off.after).toBe(off.before);
       for (const v of [true, null, undefined]) {
         const on = await poses(v);
-        expect(on!.before).not.toBe('none');
-        expect(on!.after).not.toBe(on!.before);
+        expect(on.before).not.toBe('none');
+        expect(on.after).not.toBe(on.before);
       }
     });
 
@@ -598,7 +599,7 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
       a.onEvent((e) => events.push(e));
       const first = a.controls.setSource(makeStlModelSource()); // one object
       const second = a.controls.setSource(makeTwoObjectModelSource()); // two objects
-      expect(await first).toMatchObject({ ok: false, cancelled: true });
+      expect(await first).toStrictEqual({ ok: false, cancelled: true });
       const won = await second;
       expect(won.ok).toBe(true);
       if (!won.ok) throw new Error('expected ok');
@@ -631,7 +632,7 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
       // mid-flight — React's state is committed per render — so only the after-dispose state is asserted.)
       const load = a.controls.setSource(makeStlModelSource());
       await a.dispose();
-      expect(await load).toMatchObject({ ok: false, cancelled: true });
+      expect(await load).toStrictEqual({ ok: false, cancelled: true });
       await a.settle();
       let loading: boolean;
       try {
