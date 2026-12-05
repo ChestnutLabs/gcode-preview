@@ -244,6 +244,10 @@ async function inspectArchive(
   const plates = dir.entries.filter((e) => PLATE_RE.test(e.name)).length;
   if (plates > 0) evidence.toolpath = { format: 'gcode-3mf', plates };
 
+  // This budget bounds only the one `_rels/.rels` read, and only when `3d/3dmodel.model` is absent:
+  // maxMetadataBytes per entry, maxExpandedBytesTotal overall. Detection never extracts plate G-code. A shared
+  // budget and a fresh one with the same total can't be told apart (#646), so the bound is pinned by the test
+  // "the archive-wide expanded total also bounds the rels read", not by a sharing test.
   const budget = new ExpansionBudget(limits.maxExpandedBytesTotal);
   try {
     const part = await locateModelPart(dir.entries, (rels) => readEntryText(rels, budget));

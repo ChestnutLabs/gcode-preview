@@ -157,7 +157,7 @@ export interface CommandEvent {
  * - `{ z: { downAtOrBelow } }`: a feed move that starts and ends at Z <= the threshold is pen-down. Only
  *   for plotters with no E and no spindle: once the file has shown an `E` word or `M3`/`M4`, the Z rule
  *   stays off, and it never applies to a move that carries `E`. `downAtOrBelow` is always in millimetres,
- *   even for a `G20` (inch) file: it is compared with the converted Z, so for a pen that lifts at 0.05 in,
+ *   even for a `G20` (inch) file: it is compared with the converted Z, so for a pen that is down at 0.05 in,
  *   pass 1.27, not 0.05.
  * Pen-down feed moves become `Cut`; the plunge, the lift and every `G0` stay `Travel`.
  */

@@ -20,61 +20,61 @@ import { classifyRenderer, type RenderCapability } from './capability.js';
 export interface RenderStats {
   // ─── "What renderer am I actually using?" ───
   /** Which rendering backend produced this frame. */
-  backend: '3d-webgl' | '2d-canvas';
+  readonly backend: '3d-webgl' | '2d-canvas';
   /** WebGL major version, or `null` on the 2D backend / when the context type is unknown. */
-  webglVersion: 1 | 2 | null;
+  readonly webglVersion: 1 | 2 | null;
   /** Hardware / software / unknown, from the DD-023 classifier over the unmasked renderer string. */
-  capability: RenderCapability;
+  readonly capability: RenderCapability;
   /** Raw `UNMASKED_RENDERER_WEBGL` (e.g. `"ANGLE (NVIDIA ... RTX 4070 ..., D3D11)"`); `null` when the
    *  `WEBGL_debug_renderer_info` extension is gated/absent or the backend is 2D. */
-  gpuRenderer: string | null;
+  readonly gpuRenderer: string | null;
   /** Raw `UNMASKED_VENDOR_WEBGL`; `null` under the same conditions as {@link gpuRenderer}. */
-  gpuVendor: string | null;
+  readonly gpuVendor: string | null;
 
   // ─── "Why did this take so long / lose quality?" ───
   /** The geometry representation actually built. */
-  geometryMode: 'tubes' | 'lines';
+  readonly geometryMode: 'tubes' | 'lines';
   /** Segments present in the IR. */
-  sourceSegmentCount: number;
+  readonly sourceSegmentCount: number;
   /** Segments actually built into geometry (after decimation / travel-hide). */
-  renderedSegmentCount: number;
+  readonly renderedSegmentCount: number;
   /** Reduction factor applied to the LINES overview; `1` = nothing dropped (tubes are never decimated). */
-  decimationApplied: number;
+  readonly decimationApplied: number;
   /** Vertices in the built geometry, summed across chunks; `null` if not derivable. */
-  vertexCount: number | null;
+  readonly vertexCount: number | null;
   /** Geometry draw batches (≈ chunk count); `null` when not meaningful (2D). */
-  drawCalls: number | null;
+  readonly drawCalls: number | null;
   /** Bytes of tube geometry uploaded, when `geometryMode === 'tubes'`; `null` for lines / 2D. */
-  tubeBytes: number | null;
+  readonly tubeBytes: number | null;
   /** The tube byte budget that actually constrained the build (coarsened the cross-section or forced
    *  the tubes→lines fallback); `null` when the budget did not bind. */
-  tubeByteBudget: number | null;
+  readonly tubeByteBudget: number | null;
   /** How the geometry was built (DD-028): `'main'` = synchronous main thread; `'pool'` = worker pool. */
-  buildParallelism: 'main' | 'pool';
+  readonly buildParallelism: 'main' | 'pool';
   /** Worker count when `buildParallelism === 'pool'`, else 0. */
-  workerCount: number;
+  readonly workerCount: number;
   /** The fidelity policy in force (DD-023). */
-  qualityMode: 'full' | 'adaptive' | 'fast';
+  readonly qualityMode: 'full' | 'adaptive' | 'fast';
   /** Honest degradation reasons already emitted for this build (decimation, tubes→lines fallback); may
    *  be empty. */
-  disclosures: string[];
+  readonly disclosures: string[];
   /**
    * The same disclosures as structured records (#611), in the same order, for consumers that write their
    * own sentence: `{ code: 'pool-serial-tubes', params: { reason } }` (the worker pool failed; tubes were
    * built on the main thread) and `{ code: 'tubes-lines', params: { reason } }` (tubes fell back to lines).
    * More codes may be added in a minor release; skip codes you don't know.
    */
-  disclosureRecords: DisclosureRecord[];
+  readonly disclosureRecords: DisclosureRecord[];
 
   // ─── Timings (ms; `null` when the phase did not run / is unmeasurable) ───
   /** Parse duration — `null` on the renderer snapshot (the snapshot is frozen; core does not fill it). */
-  parseMs: number | null;
+  readonly parseMs: number | null;
   /** CPU-side geometry build duration (build start → build complete). */
-  geometryBuildMs: number | null;
+  readonly geometryBuildMs: number | null;
   /** Time from build start to the first frame rendered. */
-  firstRenderMs: number | null;
+  readonly firstRenderMs: number | null;
   /** Parse-start → first full render — `null` on the renderer snapshot (the snapshot is frozen; core does not fill it). */
-  totalReadyMs: number | null;
+  readonly totalReadyMs: number | null;
 }
 
 /**
