@@ -75,7 +75,7 @@ describe('state parity list (REQUIRED_STATE_KEYS)', () => {
     await controller.parse(new Uint8Array(1_000));
     await settle();
     expect(sorted(REQUIRED_STATE_KEYS)).toEqual(sorted(Object.keys(controller.getState())));
-    expect(REQUIRED_STATE_KEYS.length).toBe(16);
+    expect(REQUIRED_STATE_KEYS.length).toBe(17);
     await controller.dispose();
   });
 });
@@ -84,7 +84,7 @@ describe('controls parity list (REQUIRED_CONTROLS)', () => {
   it('names exactly the methods the controller controls object carries', async () => {
     const controller = makeController();
     expect([...REQUIRED_CONTROLS].sort()).toEqual(Object.keys(controller.controls).sort());
-    expect(REQUIRED_CONTROLS.length).toBe(26);
+    expect(REQUIRED_CONTROLS.length).toBe(27);
     await controller.dispose();
   });
 });

@@ -92,7 +92,8 @@ const OBSERVED = [
   'scrub',
   'scrub-time',
   'layer-range',
-  'hidden-feature-roles'
+  'hidden-feature-roles',
+  'plate'
 ] as const;
 
 /** The default tag name (DD-009 §4.5). */
@@ -133,6 +134,39 @@ export class GcodePreviewElement extends HTMLElement {
   private _cameraState: CameraState | null = null;
   /** Which roles the `hidden-feature-roles` attribute last hid, for prev→next diffing (DD-031 G3). */
   private prevHiddenRoles: number[] = [];
+  /** The plate the latest parse was asked for, so a `plate` change a new source already carried parses once. */
+  private platePlanned: number | null = null;
+
+  /** The parse options for the current `plate` attribute: `_parseOptions`, plus `plate` when one is set. */
+  private parseOptionsWithPlate(): WireParseOptions | undefined {
+    const plate = this.plate;
+    this.platePlanned = plate;
+    return plate === null ? this._parseOptions : { ...this._parseOptions, plate };
+  }
+
+  /**
+   * #613: the plate of a multi-plate container (`.gcode.3mf`) to show, an index into `state.plates.list`
+   * (attribute `plate="1"`). Set with the source it is the plate that parse loads; changed afterwards it
+   * re-parses the retained source (`controls.selectPlate`) without re-sending the file. Anything but a whole
+   * number >= 0 (bad markup) reads as null and is ignored.
+   */
+  get plate(): number | null {
+    const a = this.getAttribute('plate');
+    return a !== null && /^\d+$/.test(a) ? Number(a) : null;
+  }
+  set plate(v: number | null) {
+    this.reflect('plate', v);
+  }
+  /**
+   * #613: `retain-source="copy"` keeps one private copy of a byte source so `plate` / `controls.selectPlate`
+   * can re-parse it (a `File` source is always kept, at no cost). Read when the element connects.
+   */
+  get retainSource(): 'copy' | undefined {
+    return this.getAttribute('retain-source') === 'copy' ? 'copy' : undefined;
+  }
+  set retainSource(v: 'copy' | undefined) {
+    this.reflect('retain-source', v ?? null);
+  }
 
   // ---- rich-option property accessors ----
   get source(): GcodePreviewSource {
@@ -145,7 +179,7 @@ export class GcodePreviewElement extends HTMLElement {
     this._source = v;
     if (this.controller === null || v === null) return;
     const c = this.controller;
-    void c.parse(v, this._parseOptions);
+    void c.parse(v, this.parseOptionsWithPlate());
     // A renderer shows a new file uncut, so re-send the view attributes that still hold a value: the
     // controller applies them to the file this parse loads. scrub-time goes last, so it wins (as at connect).
     const r = this.layerRange;
@@ -486,7 +520,8 @@ export class GcodePreviewElement extends HTMLElement {
       },
       parseDefaults: this._parseOptions,
       progressStaleAfterMs: this._progressStaleAfterMs,
-      progressClock: this._progressClock
+      progressClock: this._progressClock,
+      retainSource: this.retainSource
     });
     this.controller.onEvent((e) => this.reemit(e));
     this.controller.bindCanvas(canvas);
@@ -502,7 +537,7 @@ export class GcodePreviewElement extends HTMLElement {
     }
     if (isMachine) this.controller.controls.setBuildVolume(this._buildVolume as MachineGeometry);
     this.applyRuntimeState();
-    if (this._source !== null) void this.controller.parse(this._source, this._parseOptions);
+    if (this._source !== null) void this.controller.parse(this._source, this.parseOptionsWithPlate());
   }
 
   disconnectedCallback(): void {
@@ -600,6 +635,13 @@ export class GcodePreviewElement extends HTMLElement {
       case 'hidden-feature-roles':
         this.applyHiddenRoles(parseRoleList(value));
         break;
+      case 'plate': {
+        const plate = this.plate;
+        if (plate === null || plate === this.platePlanned) break;
+        this.platePlanned = plate;
+        void c.selectPlate(plate);
+        break;
+      }
       default:
         break;
     }

@@ -111,6 +111,27 @@ picking), and `isColorModeAvailable(mode)`; `capture(opts?)` (image `Blob`) is b
 method and `controls.capture`. The handle `state` carries capability-aware UI data
 (`availableColorModes`, `hasRetractions`, `hasColorChanges`).
 
+## Multi-plate files (`.gcode.3mf`)
+
+Show another plate without sending the file again. Set `source` to a `File` and a `plate` attribute (or the
+`plate` property); changing it re-parses the file the element kept, and `el.state.plates` lists the
+plates for a picker.
+
+```html
+<gcode-preview plate="1"></gcode-preview>
+<script>
+  el.source = file; // parses plate 1
+  el.plate = 2; // re-parses the kept File: no bytes sent again
+  // el.controls.selectPlate(2) → Promise<ParseOutcome>, the imperative form
+  // el.state.plates → { list: [{ index, name }, …], parsed } (null for a file without plates)
+</script>
+```
+
+A `File` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retain-source="copy"`
+(one private copy, read when the element connects); without it `selectPlate` resolves
+`E_NO_RETAINED_SOURCE`. A `plate` attribute that is not a whole number ≥ 0 is ignored. See
+[Adapters](../../docs/manual/adapters.md).
+
 ## Model viewing (Prepare side)
 
 The `/model/define` entry registers `<gcode-model-viewer>` — the **Prepare**-side counterpart to

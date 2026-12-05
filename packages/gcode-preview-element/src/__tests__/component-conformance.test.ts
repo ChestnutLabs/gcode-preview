@@ -32,6 +32,8 @@ runComponentConformanceSuite(
       if (opts.layerRange !== undefined) el.layerRange = opts.layerRange;
       if (opts.progressStaleAfterMs !== undefined) el.progressStaleAfterMs = opts.progressStaleAfterMs;
       if (opts.progressClock !== undefined) el.progressClock = opts.progressClock;
+      if (opts.plate !== undefined) el.plate = opts.plate;
+      if (opts.retainSource !== undefined) el.retainSource = opts.retainSource;
       el.rendererOptions = {
         createRenderer: opts.createGL ?? (() => makeSuiteStubGL(canvas)),
         scheduleFrame: (f) => f(),
@@ -69,6 +71,9 @@ runComponentConformanceSuite(
         },
         setParseOptions: (o) => {
           el.parseOptions = o;
+        },
+        setPlate: (n) => {
+          el.plate = n;
         },
         firstChunkDrawCount: () => el.raw.renderer()!.chunkMeshes[0].geometry.drawRange.count,
         controls: () => el.controls,

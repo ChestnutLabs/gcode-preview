@@ -19,6 +19,7 @@ import SOURCE from '../GcodePreview.svelte?raw';
 const INIT_ONLY = new Set([
   'renderer',
   'createWorker',
+  'retainSource', // #613: read once at creation, like createWorker
   'rendererOptions',
   'adjacentLayers',
   'tube',

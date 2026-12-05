@@ -104,7 +104,7 @@ that grey out with a reason when a file can't support them, declarative feature-
 The declarative props below are equivalent across the Vue, React, and Svelte components (camelCase),
 and are attributes or properties on the Web Component (see the Web Component note for which is which):
 
-**Source & parse** — `source` · `parseOptions` · `renderer` (`'3d'`/`'2d'`) · `createWorker`
+**Source & parse** — `source` · `parseOptions` · `plate` · `retainSource` · `renderer` (`'3d'`/`'2d'`) · `createWorker`
 **Inspect** — `layerRange` · `scrub` · `scrubTime` · `showTravel` · `showWipe` · `showCut` · `showRetractions` ·
 `hiddenFeatureRoles`
 **Appearance** — `colorMode` · `theme`
@@ -114,11 +114,32 @@ and are attributes or properties on the Web Component (see the Web Component not
 
 A `Uint8Array` or `ArrayBuffer` given as `source` (or to `controls.parse`) is handed to the parse
 worker without copying, so that buffer is empty afterwards. In every adapter, changing `parseOptions`
-alone does not re-parse: the next parse uses the current `parseOptions`. To parse the same file again —
-for example a different plate — set a new `source` that is a fresh copy (`bytes.slice()`), or call
-`controls.parse(bytes.slice(), { plate: 1 })`. Passing the
-already-used buffer fails with `E_POST_FAILED`, and the preview keeps working. A `File` source can
-be re-parsed as-is.
+alone does not re-parse: the next parse uses the current `parseOptions`. To parse the same file again,
+set a new `source` that is a fresh copy (`bytes.slice()`), or call `controls.parse(bytes.slice(), opts)`.
+Passing the already-used buffer fails with `E_POST_FAILED`, and the preview keeps working. A `File`
+source can be re-parsed as-is.
+
+**Switching plates without sending the file again.** A `.gcode.3mf` holds one G-code payload per plate and
+the preview shows one at a time. After the file loads, `state.plates` lists them (`{ list, parsed }`, `null`
+for a file without plates), and `controls.selectPlate(n)` shows plate `n` (an index into `list`) by
+re-parsing the source the preview kept, with the options of the last parse and `plate: n`. It costs one plate
+parse and uses the same last-wins path as `parse()`: a newer call supersedes an older one
+(`{ ok: false, cancelled: true }`). The declarative form is the `plate` prop (`plate` attribute on
+`<gcode-preview>`): set with `source` it is the plate that parse loads; changed later it calls `selectPlate`;
+unchanged, it does nothing. A prop left `null` or unset leaves the plate to `parseOptions.plate`.
+On a plain (non-container) file `selectPlate` still re-parses the whole file, and `plates` stays `null`, so
+only offer a picker when `state.plates` is not `null`.
+
+What is kept depends on the source:
+
+- A **`File`** is kept automatically. It is a handle, so this costs no memory, and it is the recommended
+  way to feed a multi-plate file.
+- **Bytes** (`Uint8Array` / `ArrayBuffer`) are handed to the worker, so the preview keeps one only when you ask:
+  `retainSource: 'copy'` (the `retainSource` prop, the `retain-source="copy"` attribute, or the controller
+  option) keeps one private copy for as long as it is the latest source, which holds the file's size in
+  memory. Without it `selectPlate` resolves `{ ok: false, error: { code: 'E_NO_RETAINED_SOURCE' } }`
+  and nothing changes. `retainSource` is read once, when the component is created.
+- A bad index (anything but a whole number ≥ 0) throws `RangeError` at once, as the other controls do.
 
 Each fires the same events (naming follows each framework's idiom): parse lifecycle
 (`ready` / `parse-error` / `parse-cancelled` / `parse-progress`), staged preparation (`stage`),
@@ -264,6 +285,7 @@ Every error is `{ code, message }`, plus two optional fields:
 | `E_RENDERER_LOAD` with `reason: 'start'` | The 3D renderer downloaded but could not start, usually because the device or browser has no WebGL. Read `cause` for the browser's error: a renderer option the renderer rejects lands here too | Fall back to `renderer: { mode: '2d' }`; reloading won't help |
 | `E_WORKER_TERMINATED` | You passed a single `Worker` instance as `createWorker` and it was terminated (a cancel that the worker did not acknowledge in time, a crash, or `dispose()`); the next parse used to hang | Pass a factory, `createWorker: () => new Worker(…)`, so each parse gets a fresh worker |
 | `E_POST_FAILED` | You re-parsed a buffer that was already handed to the worker | Pass `bytes.slice()` each time. The browser's `DataCloneError` is on `cause` |
+| `E_NO_RETAINED_SOURCE` | `controls.selectPlate(n)` (or a changed `plate` prop) with nothing to re-parse: the source was bytes and `retainSource: 'copy'` was not set, or nothing has been parsed. It resolves as a value, with no event, and changes nothing | Feed the file as a `File`, or set `retainSource: 'copy'` before the first parse |
 | `E_CONTROL_REJECTED` | The renderer rejected a control you queued before it loaded. Rare: a bad value throws `RangeError` from the call instead (see above) | Fix the value named in the message |
 | `E_CAPTURE_UNSUPPORTED` | `capture()` was called before the 3D renderer is ready, or on the 2D renderer | Call it once the 3D view shows the file (the `stage` event's `ready` stage); `ready` can fire before the 3D chunk has bound, so retry on this code |
 | `E_PARSE_OPTION`, `E_MODEL_OPTION` | A `parseOptions` or model limit is not a usable number | Pass a finite whole number; there is no `Infinity` |

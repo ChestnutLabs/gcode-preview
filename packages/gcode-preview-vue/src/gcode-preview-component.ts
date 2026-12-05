@@ -61,6 +61,17 @@ export const GcodePreview = defineComponent({
     /** The one required-in-practice prop: bytes/File to parse. Changing it re-parses. */
     source: { type: [Object, Uint8Array, ArrayBuffer, File] as PropType<GcodePreviewSource>, default: null },
     parseOptions: { type: Object as PropType<WireParseOptions>, default: undefined },
+    /**
+     * #613: the plate of a multi-plate container (`.gcode.3mf`) to show, an index into `state.plates.list`. Set
+     * with the source it is the plate that parse loads; changed afterwards it re-parses the retained source
+     * (`controls.selectPlate`) without re-sending the file. null/unset leaves the plate to `parseOptions.plate`.
+     */
+    plate: { type: Number as PropType<number | null>, default: null },
+    /**
+     * #613: `'copy'` keeps one private copy of a byte source so `plate` / `controls.selectPlate` can re-parse it
+     * (a `File` source is always kept, at no cost). Read once, when the component is created.
+     */
+    retainSource: { type: String as PropType<'copy'>, default: undefined },
     /** DD-014 D5: `'3d'` (default, Three.js — loaded on demand) or `'2d'` (low-resource Canvas view). */
     renderer: { type: String as PropType<RendererMode>, default: undefined },
     /** 2D only (`renderer="2d"`): preceding "ghost" layers beneath the active one (default 1, floor 0). */
@@ -196,7 +207,8 @@ export const GcodePreview = defineComponent({
       },
       parseDefaults: props.parseOptions,
       progressStaleAfterMs: props.progressStaleAfterMs,
-      progressClock: props.progressClock
+      progressClock: props.progressClock,
+      retainSource: props.retainSource
     });
 
     // A MachineGeometry buildVolume prop applies post-construction (same consumer-wins effect). `!= null`: an
@@ -300,11 +312,18 @@ export const GcodePreview = defineComponent({
     // watchers stay change-only — making them immediate would just re-apply the same value redundantly.
     // (On the 2D renderer the four 3D-only ones are also applied once at mount when non-default; see #520.)
     let sourceParsed = false;
+    // The plate the latest parse was asked for, so a `plate` change that the same update's new source already
+    // carried does not parse twice.
+    let platePlanned: number | null = props.plate;
     watch(
       () => props.source,
       (source) => {
         if (source === null) return;
-        void preview.parse(source, props.parseOptions);
+        platePlanned = props.plate;
+        void preview.parse(
+          source,
+          props.plate == null ? props.parseOptions : { ...props.parseOptions, plate: props.plate }
+        );
         // On a source change a renderer shows the new file uncut, so re-send the view props that still hold a
         // value: the controller applies them to the file that parse loads. scrubTime goes last, so it wins over
         // scrub (as at mount). The first parse needs none: the immediate watchers below send them at mount.
@@ -317,6 +336,14 @@ export const GcodePreview = defineComponent({
         if (props.scrubTime !== null) preview.controls.setScrubTime(props.scrubTime);
       },
       { immediate: true }
+    );
+    watch(
+      () => props.plate,
+      (plate) => {
+        if (plate == null || plate === platePlanned) return;
+        platePlanned = plate;
+        void preview.controls.selectPlate(plate);
+      }
     );
     watch(
       () => props.layerRange,

@@ -17,6 +17,13 @@
   /** Bytes/File to parse. Changing it re-parses. */
   export let source = null;
   export let parseOptions = undefined;
+  /** #613: the plate of a multi-plate container (`.gcode.3mf`) to show, an index into `state.plates.list`. Set
+   *  with the source it is the plate that parse loads; changed afterwards it re-parses the retained source
+   *  (`controls.selectPlate`) without re-sending the file. null/unset leaves the plate to `parseOptions.plate`. */
+  export let plate = null;
+  /** #613: 'copy' keeps one private copy of a byte source so `plate` / `controls.selectPlate` can re-parse it
+   *  (a File source is always kept, at no cost). Read once, when the component is created. */
+  export let retainSource = undefined;
   /** Consumer-configured volume — wins over file-discovered geometry (DD-005). */
   export let buildVolume = undefined;
   export let quality = 'auto';
@@ -106,7 +113,8 @@
     },
     parseDefaults: parseOptions,
     progressStaleAfterMs,
-    progressClock
+    progressClock,
+    retainSource
   });
 
   preview.onEvent((e) => {
@@ -200,10 +208,14 @@
   // The same source again is no change, as in the React, Vue and Web Component adapters; to reload the same
   // bytes, pass a new array or call `parse()`. Clearing `source` resets it.
   let lastSource = null;
+  // The plate the latest parse was asked for, so a `plate` change that the same update's new source already
+  // carried does not parse twice.
+  let platePlanned = plate ?? null;
   function parseSource(bytes) {
     if (bytes === lastSource) return;
     lastSource = bytes;
-    void preview.parse(bytes, parseOptions);
+    platePlanned = plate ?? null;
+    void preview.parse(bytes, plate == null ? parseOptions : { ...parseOptions, plate });
     const first = !sourceParsed;
     sourceParsed = true;
     if (first) return;
@@ -227,6 +239,12 @@
   }
   $: if (source !== null && source !== undefined) parseSource(source);
   else lastSource = null;
+  function selectPlateProp(p) {
+    if (p == null || p === platePlanned) return;
+    platePlanned = p;
+    void preview.controls.selectPlate(p);
+  }
+  $: selectPlateProp(plate);
   $: if (layerRange === null || layerRange === undefined) preview.controls.setLayerRange(0, Number.POSITIVE_INFINITY);
   else preview.controls.setLayerRange(layerRange[0], layerRange[1]);
   $: sendScrub(scrub ?? null);

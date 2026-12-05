@@ -43,6 +43,21 @@ picking), `isColorModeAvailable(mode)`, and `capture(opts?)` (image `Blob`, also
 The handle `state` carries capability-aware UI data (`availableColorModes`, `hasRetractions`,
 `hasColorChanges`).
 
+## Multi-plate files (`.gcode.3mf`)
+
+Show another plate without sending the file again. Give the component a `File` and a `plate`; changing
+`plate` re-parses the file the preview kept, and `handle.state.plates` lists the plates for a picker.
+
+```tsx
+<GcodePreview source={file} plate={plate} />
+// handle.state.plates → { list: [{ index, name }, …], parsed } (null for a file without plates)
+// handle.controls.selectPlate(2) → Promise<ParseOutcome>, the imperative form
+```
+
+A `File` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retainSource="copy"`
+(one private copy); without it `selectPlate` resolves `E_NO_RETAINED_SOURCE`. See
+[Adapters](../../docs/manual/adapters.md).
+
 ## Headless hook (build your own controls)
 
 ```tsx

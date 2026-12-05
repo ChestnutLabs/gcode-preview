@@ -31,6 +31,7 @@ runComponentConformanceSuite(
       const comp = ref<GcodePreviewExposed | null>(null);
       const source = ref<Uint8Array | null>(null);
       const parseOptions = ref<ParseOptions>(undefined);
+      const plate = ref<number | undefined>(opts.plate);
       const container = document.body.appendChild(document.createElement('div'));
       const app = createApp(
         defineComponent({
@@ -39,6 +40,8 @@ runComponentConformanceSuite(
               ref: comp,
               source: source.value,
               parseOptions: parseOptions.value,
+              plate: plate.value,
+              retainSource: opts.retainSource,
               renderer: opts.renderer,
               quality: 'lines',
               cameraFov: opts.cameraFov,
@@ -88,6 +91,10 @@ runComponentConformanceSuite(
         },
         setParseOptions: async (o) => {
           parseOptions.value = o;
+          await nextTick();
+        },
+        setPlate: async (n) => {
+          plate.value = n;
           await nextTick();
         },
         firstChunkDrawCount: () =>

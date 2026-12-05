@@ -33,11 +33,14 @@ runComponentConformanceSuite(
       let root: Root | null = null;
       let source: Uint8Array | null = null;
       let parseOptions: ParseOptions;
+      let plate: number | undefined = opts.plate;
       const el = () =>
         createElement(GcodePreview, {
           ref,
           source,
           parseOptions,
+          plate,
+          retainSource: opts.retainSource,
           renderer: opts.renderer,
           quality: 'lines',
           cameraFov: opts.cameraFov,
@@ -90,6 +93,10 @@ runComponentConformanceSuite(
         },
         setParseOptions: async (o) => {
           parseOptions = o;
+          await act(async () => root?.render(el()));
+        },
+        setPlate: async (n) => {
+          plate = n;
           await act(async () => root?.render(el()));
         },
         firstChunkDrawCount: () => ref.current!.raw.renderer()!.chunkMeshes[0].geometry.drawRange.count,

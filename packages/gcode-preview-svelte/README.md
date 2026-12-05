@@ -45,6 +45,22 @@ attached after `new GcodePreview({ target })` misses it. The full handle is expo
 `capture(opts?)` (image `Blob`, also `preview.capture`). The handle `state` carries capability-aware
 UI data (`availableColorModes`, `hasRetractions`, `hasColorChanges`).
 
+## Multi-plate files (`.gcode.3mf`)
+
+Show another plate without sending the file again. Give the component a `File` and a `plate`; changing
+`plate` re-parses the file the preview kept, and the `plates` field of the state store lists the plates for a
+picker.
+
+```svelte
+<GcodePreview source={file} {plate} bind:this={c} />
+<!-- $state.plates (const state = c.preview.state) → { list: [{ index, name }, …], parsed } (null for a file without plates) -->
+<!-- c.preview.controls.selectPlate(2) → Promise<ParseOutcome>, the imperative form -->
+```
+
+A `File` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retainSource="copy"`
+(one private copy); without it `selectPlate` resolves `E_NO_RETAINED_SOURCE`. See
+[Adapters](../../docs/manual/adapters.md).
+
 ## Store/action API (build your own controls)
 
 ```svelte

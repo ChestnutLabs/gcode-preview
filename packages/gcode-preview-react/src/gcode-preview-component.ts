@@ -61,6 +61,17 @@ export interface GcodePreviewProps {
   source?: GcodePreviewSource;
   parseOptions?: WireParseOptions;
   /**
+   * #613: the plate of a multi-plate container (`.gcode.3mf`) to show, an index into `state.plates.list`. Set
+   * with the source it is the plate that parse loads; changed afterwards it re-parses the retained source
+   * (`controls.selectPlate`) without re-sending the file. null/unset leaves the plate to `parseOptions.plate`.
+   */
+  plate?: number | null;
+  /**
+   * #613: `'copy'` keeps one private copy of a byte source so `plate` / `controls.selectPlate` can re-parse it
+   * (a `File` source is always kept, at no cost). Read once, when the component is created.
+   */
+  retainSource?: 'copy';
+  /**
    * DD-014 D5: which renderer backs the preview — `'3d'` (default, Three.js) or `'2d'` (the
    * low-resource Canvas layer view). Three.js is loaded on demand, so `'2d'` never ships it.
    */
@@ -200,7 +211,8 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
     },
     parseDefaults: props.parseOptions,
     progressStaleAfterMs: props.progressStaleAfterMs,
-    progressClock: props.progressClock
+    progressClock: props.progressClock,
+    retainSource: props.retainSource
   });
   useImperativeHandle(ref, () => preview, [preview]);
 
@@ -334,9 +346,14 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
   // reads the same record, so it sends nothing extra.
   const scrubSentRef = useRef<{ scrub: number | null; scrubTime: number | null }>({ scrub: null, scrubTime: null });
   const sourceParsedRef = useRef(false);
+  // The plate the latest parse was asked for, so a `plate` change that the same render's new source already
+  // carried does not parse twice.
+  const platePlannedRef = useRef<number | null>(props.plate ?? null);
   useEffect(() => {
     if (source === null || source === undefined) return;
-    void preview.parse(source, cbRef.current.parseOptions);
+    const { parseOptions, plate: planned } = cbRef.current;
+    platePlannedRef.current = planned ?? null;
+    void preview.parse(source, planned == null ? parseOptions : { ...parseOptions, plate: planned });
     // On a source change a renderer shows the new file uncut, so re-send the view props that still hold a
     // value: the controller applies them to the file that parse loads. scrubTime goes last, so it wins over
     // scrub (as at mount). The first parse needs none: the prop effects below send them at mount.
@@ -349,6 +366,12 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
     if (p.scrub !== null && p.scrub !== undefined) preview.controls.setScrubPosition(p.scrub);
     if (p.scrubTime !== null && p.scrubTime !== undefined) preview.controls.setScrubTime(p.scrubTime);
   }, [source]);
+  const plateProp = props.plate;
+  useEffect(() => {
+    if (plateProp == null || plateProp === platePlannedRef.current) return;
+    platePlannedRef.current = plateProp;
+    void preview.controls.selectPlate(plateProp);
+  }, [plateProp]);
   useEffect(() => {
     if (layerRange === null || layerRange === undefined) preview.controls.setLayerRange(0, Number.POSITIVE_INFINITY);
     else preview.controls.setLayerRange(layerRange[0], layerRange[1]);

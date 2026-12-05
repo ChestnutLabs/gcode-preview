@@ -373,6 +373,8 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
           layerRange: opts.layerRange,
           progressStaleAfterMs: opts.progressStaleAfterMs ?? null,
           progressClock: opts.progressClock ?? null,
+          plate: opts.plate,
+          retainSource: opts.retainSource,
           createWorker: () => new SuiteStubWorker(undefined, opts.ir),
           rendererOptions: {
             createRenderer: opts.createGL ?? ((canvas) => makeSuiteStubGL(canvas)),
@@ -411,6 +413,10 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
           },
           setParseOptions: (parseOptions) => {
             current = { ...current, parseOptions };
+            handle.setProps({ props: current });
+          },
+          setPlate: (plate) => {
+            current = { ...current, plate };
             handle.setProps({ props: current });
           },
           firstChunkDrawCount: () => preview.raw.renderer().chunkMeshes[0].geometry.drawRange.count,
@@ -457,6 +463,44 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
       expect(ready).toBe(2);
       await set(new Uint8Array(1_000));
       expect(ready).toBe(3);
+      handle.destroy();
+      target.remove();
+    });
+  });
+
+  // #613: the `plate` prop. A new source and a new plate in ONE update parse once, with the new plate; a plate
+  // with no source parses nothing; null leaves the plate to parseOptions; 0 is a plate.
+  describe(`${label}: GcodePreview plate`, () => {
+    it('parses once per source+plate update, re-parses the retained source on a plate change alone', async () => {
+      const target = document.body.appendChild(document.createElement('div'));
+      const base = {
+        quality: 'lines',
+        retainSource: 'copy',
+        createWorker: () => new SuiteStubWorker(),
+        rendererOptions: { createRenderer: (c) => makeSuiteStubGL(c), scheduleFrame: (f) => f(), chunksPerTick: 8 }
+      };
+      const handle = mountComponent(svelte, PreviewHost, { target, props: { props: base, handlers: {} } });
+      SuiteStubWorker.plates.length = 0;
+      const set = async (extra) => {
+        handle.setProps({ props: { ...base, ...extra } });
+        svelte.flushSync?.();
+        await settle();
+      };
+      await set({ plate: 3 }); // no source yet: nothing to parse
+      expect(SuiteStubWorker.plates.length).toBe(0);
+      await set({ plate: 1, source: new Uint8Array(1_000) });
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1]');
+      await set({ plate: 2, source: new Uint8Array(1_000) }); // one update: one parse, the new plate
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2]');
+      const source = new Uint8Array(1_000);
+      await set({ plate: 2, source });
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2,2]');
+      await set({ plate: 0, source }); // plate alone, source unchanged: the retained copy is re-parsed
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2,2,0]');
+      await set({ plate: 0, source }); // unchanged
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2,2,0]');
+      await set({ plate: null, source }); // null: no change
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2,2,0]');
       handle.destroy();
       target.remove();
     });

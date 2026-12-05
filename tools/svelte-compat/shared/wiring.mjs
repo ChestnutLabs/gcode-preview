@@ -404,6 +404,18 @@ export function registerWiring({ describe, it, expect, beforeEach, svelte, expec
       m.unmount();
     });
 
+    it('retainSource reaches the controller options; plate rides the source parse, then calls selectPlate (#613)', async () => {
+      const m = mountP({ source: new Uint8Array(40), plate: 1, retainSource: 'copy' });
+      await settle();
+      expect(created[created.length - 1].options.retainSource).toBe('copy');
+      expect(calls('ctl.parse')[0]).toBe('ctl.parse("Uint8Array(40)",{"plate":1})');
+      expect(plain().filter((l) => l.startsWith('selectPlate'))).toEqual([]);
+      await m.set({ plate: 2 });
+      expect(plain().filter((l) => l.startsWith('selectPlate'))).toEqual(['selectPlate(2)']);
+      expect(calls('ctl.parse')).toHaveLength(1);
+      m.unmount();
+    });
+
     it('progressStaleAfterMs and progressClock reach the controller options; unset is null (#614)', async () => {
       const bare = mountP();
       await settle();
