@@ -718,3 +718,37 @@ describe('scene capabilities literals', () => {
     expect(s.capabilities.instanced).toBe('unavailable');
   });
 });
+
+describe('placement stays inside the parse-time triangle cap (hostile aliases, exactly at the limit)', () => {
+  // One external part reached by 4 path spellings (case and leading slash), a case-duplicate ZIP entry (the first
+  // entry wins, so its 9-triangle twin must never be parsed), and the main part reached by 2 absolute spellings.
+  // The scene holds 6 distinct triangles (3 in the main part, 3 in the external part): the cap counts parsed
+  // triangles, never placements, so it passes at 6 and rejects at 5. (The pre-walk estimate also charges a by-path reference to the main part by its byte size, so the parsed total is 3+3 to keep that estimate under 2 x the cap.)
+  const ext = `<model><resources>${mesh(1, 3)}</resources></model>`;
+  const twin = `<model><resources>${mesh(1, 9)}</resources></model>`;
+  const alias = (p: string): string => `<component p:path="${p}" objectid="1"/>`;
+  const xml = model(
+    mesh(1, 3) +
+      `<object id="2"><components>${[
+        '/3D/Objects/A.model',
+        '3d/objects/a.model',
+        '/3D/OBJECTS/a.MODEL',
+        '3D/Objects/a.model'
+      ]
+        .map(alias)
+        .join('')}</components></object>` +
+      `<object id="3"><components>${['/3D/3dmodel.model', '/3d/3DMODEL.model'].map(alias).join('')}</components></object>`,
+    item(1) + item(2) + item(3)
+  );
+  const bytes = zipOf(xml, [file('3D/Objects/A.model', ext), file('3d/objects/a.model', twin)]);
+
+  it('passes at maxTriangles 6 with one master per part and every alias folded into it', async () => {
+    const s = await parse3mf(bytes, { maxTriangles: 6 });
+    expect(s.objects.map((o) => o.geometry.positions.length)).toEqual([27, 27]);
+    expect(s.objects.map((o) => o.instances?.length ?? 1).sort()).toEqual([3, 4]);
+  });
+
+  it('is rejected one under (maxTriangles 5)', async () => {
+    await expect(parse3mf(bytes, { maxTriangles: 5 })).rejects.toMatchObject({ code: 'E_MODEL_TOO_MANY_TRIANGLES' });
+  });
+});

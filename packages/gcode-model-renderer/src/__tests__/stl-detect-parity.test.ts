@@ -87,3 +87,30 @@ describe('detectPreviewKind agrees with parseStl on binary vs ASCII STL', () => 
     }
   }
 });
+
+describe('a declared triangle count at or above 2^31 (the high bit of the uint32)', () => {
+  // A tiny file claiming 2^31 / 2^32-1 facets: 84 + 50 * declared exceeds 2^32, so a signed or 32-bit-wrapped
+  // size check would call it exact-size binary or read it as negative. Both sides must treat it as a truncated
+  // binary file (non-"solid" header) or as ASCII (a "solid" header), never as an allocation request.
+  const claim = (header: string, declared: number, total: number): Uint8Array => {
+    const b = new Uint8Array(total);
+    b.set(new TextEncoder().encode(header).subarray(0, 80));
+    new DataView(b.buffer).setUint32(80, declared, true);
+    return b;
+  };
+
+  it.each([2 ** 31, 2 ** 31 + 1, 0xfffffffe, 0xffffffff])('non-solid header, declared %d', async (declared) => {
+    const b = claim('binary-exp', declared, 184);
+    const det = await detectPreviewKind('f.bin', b);
+    // Same row as the -3 delta above: detection declines (no model format) and the loader reports a parse error.
+    expect(det.evidence.model?.format ?? '-').toBe('-');
+    expect(await loaderOutcome(b)).toBe('E_MODEL_PARSE');
+  });
+
+  it.each([2 ** 31, 0xffffffff])('solid header, declared %d', async (declared) => {
+    const b = claim('solid x', declared, 184);
+    const det = await detectPreviewKind('f.bin', b);
+    expect(det.evidence.model?.format).toBe('stl-ascii');
+    expect(await loaderOutcome(b)).toBe('E_MODEL_EMPTY');
+  });
+});
