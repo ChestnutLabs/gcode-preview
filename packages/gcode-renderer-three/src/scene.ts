@@ -1841,7 +1841,7 @@ export class ToolpathRenderer {
     for (const name of ['bedSurface', 'bedSurfaceEdge']) {
       const mesh = group.getObjectByName(name) as Mesh | undefined;
       if (mesh === undefined) continue;
-      const m = mesh.material as MeshBasicMaterial; // a Mesh always has a material (three defaults one)
+      const m = mesh.material as MeshBasicMaterial; // both plate factories (build-volume.ts) pass a MeshBasicMaterial
       // The themed look is remembered on first change, so a later FDM file on the same volume restores it.
       const base = (mesh.userData.plateBase ??= { opacity: m.opacity, transparent: m.transparent }) as {
         opacity: number;

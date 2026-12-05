@@ -42,10 +42,22 @@ describe('Cut chunks: sweep gaps (#597/#601)', () => {
     ['Cut', 128, 0, 3],
     ['Cut|ArcSegment', 160, 0, 3],
     ['Cut|Seam', 192, 0, 3],
-    ['Extrude|Cut', 129, 3, 0]
+    ['Extrude|Cut', 129, 3, 0],
+    ['Travel|ArcSegment', 34, 0, 0]
   ])('countDrawnSegments counts three %s (%i) segments as extrude %i / cut %i', (_n, kind, ex, cut) => {
     const c = countDrawnSegments(irOf([{ kind }, { kind }, { kind }]));
     expect(c).toEqual({ extrudeCount: ex, cutCount: cut, skippedNonFinite: 0 });
+  });
+
+  it('a travel arc (Travel|ArcSegment, 34) is not a cut: it stays out of the cut chunk and the layer-boundary protection', () => {
+    const r = buildChunks(irOf([{ kind: 34 }, { kind: 128 }, { kind: 34 }]), { decimation: 1 });
+    expect(idx(r, 'cut')).toEqual([1]);
+    expect(idx(r, 'travel')).toEqual([0, 2]);
+    // decimation 4: the travel arcs around the cuts must not take the boundary protection from cuts 1 and 4
+    const d = buildChunks(irOf([{ kind: 34 }, ...Array.from({ length: 4 }, () => ({ kind: 128 })), { kind: 34 }]), {
+      decimation: 4
+    });
+    expect(idx(d, 'cut')).toEqual([1, 4]);
   });
 
   it('a segment with both the Extrude and Cut bits (129) counts once, toward extrude, and stays in the extrude chunk', () => {
