@@ -44,6 +44,7 @@ describe('package vitest configs set a 30 s testTimeout', () => {
     expect(testTimeouts('test: {\n  // testTimeout: 30000\n}')).toEqual([]);
     expect(testTimeouts('test: {\n  /* testTimeout: 30000 */\n}')).toEqual([]);
     expect(testTimeouts('test: {\n  /*\n   * testTimeout: 30000\n   */\n}')).toEqual([]);
+    expect(testTimeouts('/* a */ test: {\n  testTimeout: 30000 /* b */\n}')).toEqual([30000]);
     expect(testTimeouts('test: {\n  testTimeout: 30000,\n  testTimeout: 5000\n}')).toEqual([30000, 5000]);
   });
 });
