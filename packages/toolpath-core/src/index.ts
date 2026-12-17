@@ -15,3 +15,4 @@ export * from './progress.js';
 export * from './time.js';
 export * from './source-map.js';
 export * from './errors.js';
+export * from './file-color.js';

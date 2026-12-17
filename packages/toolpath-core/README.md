@@ -24,6 +24,11 @@ it. See [`docs/design/DD-001`](https://github.com/ChestnutLabs/gcode-preview/blo
 - `errors.ts` — the stable error-code contract: `classifyError`, `ERROR_CODES`, `ERROR_CODE_CATEGORY` and
   `DisclosureRecord` (also re-exported by `@chestnutlabs/gcode-preview-core`). See
   [Error codes you can handle](https://github.com/ChestnutLabs/gcode-preview/blob/dev/docs/manual/adapters.md#error-codes-you-can-handle).
+- `file-color.ts` — `normalizeFileColor(value)`: the rule the parse uses for a filament colour read from a file.
+  It returns lowercase `#rrggbb`, or `undefined` for anything that is not one (and never throws). Accepted, in
+  either case and trimmed: `#rgb`, `#rrggbb`, `#rrggbbaa`, and `rrggbb` / `rrggbbaa` without the `#`; the alpha is
+  dropped. `metadata.filaments[].color` is always this form or `undefined`, so you can clean your own palette with
+  the same function.
 
 ```bash
 npm run build      -w @chestnutlabs/toolpath-core   # tsc -> dist

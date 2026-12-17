@@ -305,7 +305,7 @@ describe('worker handler', () => {
     const done = posted[posted.length - 1];
     expect(done.type).toBe('done');
     expect(done.type === 'done' && done.metadata?.filaments).toEqual([
-      { slot: 0, type: 'PETG', color: '#00FF00', name: undefined }
+      { slot: 0, type: 'PETG', color: '#00ff00', name: undefined }
     ]);
   });
 
