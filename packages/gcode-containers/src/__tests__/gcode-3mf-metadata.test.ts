@@ -284,9 +284,9 @@ describe('plate numbers come from the canonical entry name', () => {
       build(['Metadata/plate_10.gcode', 'Metadata/plate_2.gcode', 'Metadata/plate_1.gcode'])
     );
     expect(opened.plates).toEqual([
-      { index: 0, name: 'Metadata/plate_1.gcode', estimatedBytes: 25 },
-      { index: 1, name: 'Metadata/plate_2.gcode', estimatedBytes: 25 },
-      { index: 2, name: 'Metadata/plate_10.gcode', estimatedBytes: 26 }
+      { index: 0, name: 'Metadata/plate_1.gcode', estimatedBytes: 25, number: 1 },
+      { index: 1, name: 'Metadata/plate_2.gcode', estimatedBytes: 25, number: 2 },
+      { index: 2, name: 'Metadata/plate_10.gcode', estimatedBytes: 26, number: 10 }
     ]);
   });
 

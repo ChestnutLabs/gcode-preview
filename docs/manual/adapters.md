@@ -139,6 +139,21 @@ it now ends in that `E_PARSE_OPTION` parse error for both. `null` still means no
 On a plain (non-container) file `selectPlate` still re-parses the whole file, and `plates` stays `null`, so
 only offer a picker when `state.plates` is not `null`.
 
+**Labelling a plate.** Each `list` entry is `{ index, name, number?, displayName? }`. `index` is what
+`selectPlate` and the `plate` prop take; `name` is the archive entry (`Metadata/plate_3.gcode`). `number` is the
+slicer's own plate number, the N of `plate_N.gcode`, as a number: a file with plates 1 and 3 has indices 0 and 1
+and numbers 1 and 3 (leading zeros are dropped, and it is absent if the digits are not a safe integer).
+`displayName` is the name the user gave the plate in Bambu Studio / OrcaSlicer (`plater_name` in
+`Metadata/model_settings.config`, matched by `plater_id` equal to `number`; at most 256 characters, XML
+entities decoded, control characters removed); it is absent when the file holds none, which is the usual
+case for a plate nobody renamed. Both are absent for a container without plate numbers. `number` is not
+unique (`plate_1`, `plate_01` and `plate_001` all give 1), so use `index` as the list key. Prefer `displayName`, then `number`, then `index + 1`:
+
+```ts
+const label = (p: PlateSummary): string => p.displayName ?? (p.number !== undefined ? `Plate ${p.number}` : `Plate ${p.index + 1}`);
+// plates 1 and 3, the second renamed "Lid": ["Plate 1", "Lid"]
+```
+
 What is kept depends on the source:
 
 - A **`Blob`** (a `File` is one) is kept automatically. It is a handle, so this costs no memory, and it is the

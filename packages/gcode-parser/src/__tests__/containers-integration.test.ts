@@ -430,3 +430,41 @@ describe('.gcode.3mf plate thumbnails through the worker (#483)', () => {
     expect(dims(await parse(plain))).toEqual(['image/jpeg 3x2']);
   });
 });
+
+describe('plate number and displayName reach metadata.plates.list (AnyBridge ask 2)', () => {
+  it('a real two-plate file (plate_1, plate_3) lists the slicer numbers 1 and 3 and no displayName key', async () => {
+    const session = new GcodeParseSession({ worker: loopbackWorker({ containers: CONTAINERS }) });
+    const result = await session.parse(load('mini-thumbs.gcode.3mf'), { yieldIntervalMs: 5 });
+    expect(result.metadata?.plates?.list).toEqual([
+      { index: 0, name: 'Metadata/plate_1.gcode', number: 1 },
+      { index: 1, name: 'Metadata/plate_3.gcode', number: 3 }
+    ]);
+    session.dispose();
+  });
+
+  it('a displayName from the adapter is carried through, and an absent one stays absent', async () => {
+    const named: WorkerHandlerOptions['containers'] = [
+      {
+        id: 'gcode-3mf',
+        sniff: sniffGcode3mf,
+        open: async (bytes) => {
+          const o = await openGcode3mf(bytes);
+          return {
+            ...o,
+            plates: [
+              { ...o.plates[0], displayName: 'Lid' },
+              { ...o.plates[1], number: undefined }
+            ]
+          };
+        }
+      }
+    ];
+    const session = new GcodeParseSession({ worker: loopbackWorker({ containers: named }) });
+    const result = await session.parse(load('mini-thumbs.gcode.3mf'), { yieldIntervalMs: 5 });
+    const list = result.metadata?.plates?.list ?? [];
+    expect(list[0]).toEqual({ index: 0, name: 'Metadata/plate_1.gcode', number: 1, displayName: 'Lid' });
+    expect(list[1]).toEqual({ index: 1, name: 'Metadata/plate_3.gcode' });
+    expect('number' in list[1] || 'displayName' in list[1]).toBe(false);
+    session.dispose();
+  });
+});
