@@ -303,12 +303,22 @@ export async function openGcode3mf(bytes: Uint8Array, requested?: ContainerLimit
   const raw: Record<string, string> = {};
   let machine: MachineGeometry | undefined;
   let filaments: FilamentInfo[] | undefined;
+  // The configs are cosmetic next to the plate's G-code: a config read must never take the shared budget the largest
+  // plate's stream needs. Checked against what is LEFT, so the first config's charge counts against the second.
+  const maxPlate = Math.max(...plates.map((p) => p.estimatedBytes));
+  const fitsWithLargestPlate = (entry: ZipEntry): boolean =>
+    entry.uncompressedSize + maxPlate <= budget.remainingFor(entry.name);
   const settingsEntry = dir.entries.find((e) => e.name === 'metadata/project_settings.config');
   if (settingsEntry !== undefined) {
     if (settingsEntry.uncompressedSize > limits.maxMetadataBytes) {
       warnings.push({
         code: 'metadata-truncated',
         message: 'project_settings.config exceeds maxMetadataBytes; skipped'
+      });
+    } else if (!fitsWithLargestPlate(settingsEntry)) {
+      warnings.push({
+        code: 'metadata-truncated',
+        message: 'project_settings.config skipped: with the largest plate it would exceed maxExpandedBytesTotal'
       });
     } else {
       try {
@@ -343,11 +353,7 @@ export async function openGcode3mf(bytes: Uint8Array, requested?: ContainerLimit
   if (namesEntry !== undefined) {
     if (namesEntry.uncompressedSize > limits.maxMetadataBytes) {
       warnings.push({ code: 'metadata-truncated', message: 'model_settings.config exceeds maxMetadataBytes; skipped' });
-    } else if (
-      namesEntry.uncompressedSize + Math.max(...plates.map((p) => p.estimatedBytes)) >
-      limits.maxExpandedBytesTotal
-    ) {
-      // The names are cosmetic: never let reading them starve the shared budget the plate's G-code stream needs.
+    } else if (!fitsWithLargestPlate(namesEntry)) {
       warnings.push({
         code: 'metadata-truncated',
         message: 'model_settings.config skipped: with the largest plate it would exceed maxExpandedBytesTotal'

@@ -183,7 +183,67 @@ describe('plate displayName from model_settings.config', () => {
     const text = config(plateXml('1', 'Base')).padEnd(511, ' ');
     const o = await openGcode3mf(buildZip([small, large, cfg(text)]).bytes, { maxExpandedBytesTotal: 950 });
     expect(o.plates.map((p) => p.displayName)).toEqual([undefined, undefined]);
-    expect(o.metadata.warnings).toHaveLength(1);
+    expect(o.metadata.warnings).toEqual([
+      {
+        code: 'metadata-truncated',
+        message: 'model_settings.config skipped: with the largest plate it would exceed maxExpandedBytesTotal'
+      }
+    ]);
+  });
+
+  const drain = async (o: Awaited<ReturnType<typeof openGcode3mf>>): Promise<number> => {
+    const reader = o.openPlate(0).getReader();
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+    }
+    return total;
+  };
+  const plate850: BuildEntry = { name: 'Metadata/plate_1.gcode', data: `${'g'.repeat(849)}\n`, deflate: true };
+  const settings198: BuildEntry = {
+    name: 'Metadata/project_settings.config',
+    data: '{"printer_model":"X1C"}'.padEnd(198, ' '),
+    deflate: true
+  };
+  const names511 = (): BuildEntry => cfg(config(plateXml('1', 'Base')).padEnd(511, ' '));
+
+  it('the names skip counts what project_settings.config already spent (settings 198 + names 511 + plate 850, total 1400)', async () => {
+    const bytes = buildZip([plate850, settings198, names511()]).bytes;
+    const o = await openGcode3mf(bytes, { maxExpandedBytesTotal: 1400 });
+    expect(o.plates[0].displayName).toBeUndefined();
+    expect(o.metadata.raw.printer_model).toBe('X1C'); // settings 198 + 850 = 1048 fits: still read
+    expect(o.metadata.warnings).toEqual([
+      {
+        code: 'metadata-truncated',
+        message: 'model_settings.config skipped: with the largest plate it would exceed maxExpandedBytesTotal'
+      }
+    ]);
+    expect(await drain(o)).toBe(850);
+    // Control: 198 + 511 + 850 = 1559 fits everything.
+    const roomy = await openGcode3mf(bytes, { maxExpandedBytesTotal: 1559 });
+    expect(roomy.plates[0].displayName).toBe('Base');
+    expect(roomy.metadata.warnings).toEqual([]);
+    expect(await drain(roomy)).toBe(850);
+  });
+
+  it('a tight total skips project_settings.config with a warning and the plate still streams (settings 198, plate 850, total 1000)', async () => {
+    const bytes = buildZip([plate850, settings198]).bytes;
+    const o = await openGcode3mf(bytes, { maxExpandedBytesTotal: 1000 });
+    expect(o.metadata.raw).toEqual({});
+    expect(o.metadata.warnings).toEqual([
+      {
+        code: 'metadata-truncated',
+        message: 'project_settings.config skipped: with the largest plate it would exceed maxExpandedBytesTotal'
+      }
+    ]);
+    expect(await drain(o)).toBe(850);
+    // Control: 198 + 850 = 1048 fits, so the settings are read and nothing warns.
+    const roomy = await openGcode3mf(bytes, { maxExpandedBytesTotal: 1048 });
+    expect(roomy.metadata.raw.printer_model).toBe('X1C');
+    expect(roomy.metadata.warnings).toEqual([]);
+    expect(await drain(roomy)).toBe(850);
   });
 
   it('an unreadable config (bad CRC) warns, gives no names and still opens the plates', async () => {
