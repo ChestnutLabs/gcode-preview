@@ -213,7 +213,7 @@ export class SuiteStubWorker {
     SuiteStubWorker.created++;
   }
   private ackCancel(id: number): void {
-    SuiteStubWorker.held = SuiteStubWorker.held.filter((h) => h.id !== id);
+    SuiteStubWorker.held = SuiteStubWorker.held.filter((h) => !(h.worker === this && h.id === id));
     queueMicrotask(() => this.onmessage?.({ data: { v: 1, type: 'cancelled', id } }));
   }
   private done(id: number): void {
@@ -235,7 +235,7 @@ export class SuiteStubWorker {
       SuiteStubWorker.held.push({ worker: this, id: msg.id });
       return;
     }
-    if (msg.type === 'cancel' && SuiteStubWorker.held.some((h) => h.id === msg.id)) {
+    if (msg.type === 'cancel' && SuiteStubWorker.held.some((h) => h.worker === this && h.id === msg.id)) {
       if (SuiteStubWorker.holdCancels) SuiteStubWorker.heldCancels.push({ worker: this, id: msg.id });
       else this.ackCancel(msg.id);
       return;
@@ -1859,8 +1859,8 @@ export function runComponentConformanceSuite(name: string, api: TestApi, harness
         SuiteStubWorker.holdParses = false;
         SuiteStubWorker.holdCancels = false;
         SuiteStubWorker.finishHeld();
+        await m.unmount();
       }
-      await m.unmount();
     });
   });
 }

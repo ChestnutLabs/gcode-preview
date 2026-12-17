@@ -154,7 +154,7 @@ describe('switching the source or plate during a parse (AnyBridge ask 1)', () =>
     c.dispose();
   });
 
-  it('a cancel that is never acknowledged: the newest still parses once the backstop settles the old one, no E_BUSY', async () => {
+  it('a slow cancel acknowledgement: the newest still parses once the old one is acknowledged, no E_BUSY', async () => {
     const { c } = make();
     HoldWorker.ackCancelAtOnce = false;
     const a = c.parse(new Uint8Array(10), { plate: 0 });
