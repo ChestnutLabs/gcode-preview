@@ -125,8 +125,12 @@ export interface PlateSummary {
   /**
    * The slicer's plate number (the N of `plate_N.gcode`), for a "Plate N" label. Not the `index`: a file with
    * plates 1 and 3 has indices 0 and 1 and numbers 1 and 3. Absent when the container has no plate numbers.
+   * Not guaranteed unique (`plate_1`, `plate_01` and `plate_001` all give 1): use `index` as the list key.
    */
   number?: number;
-  /** The plate's name from the slicer project (Bambu/Orca `plater_name`); absent when it has none. */
+  /**
+   * The plate's name from the slicer project (Bambu/Orca `plater_name`), matched by `plater_id` equal to
+   * `number`; absent when it has none.
+   */
   displayName?: string;
 }

@@ -111,6 +111,19 @@ describe('plate displayName from model_settings.config', () => {
     expect(got[1]).toBe('x'.repeat(256));
   });
 
+  it('caps by code points: 255 x + U+1F600 keeps the whole emoji, no lone surrogate', async () => {
+    const got = await names([gcode('1'), cfg(config(plateXml('1', `${'x'.repeat(255)}&#x1F600;&#x1F600;`)))]);
+    expect(got[0]).toBe(`${'x'.repeat(255)}\u{1F600}`);
+    expect(got[0]?.length).toBe(257);
+    expect(got[0]?.isWellFormed()).toBe(true);
+  });
+
+  it('removes C1 control characters too (U+0080-U+009F)', async () => {
+    expect(await names([gcode('1'), cfg(config(plateXml('1', 'a&#133;b&#x9b;c&#128;d&#159;e&#160;f')))])).toEqual([
+      'abcde f'
+    ]);
+  });
+
   it('keeps the first name for a repeated plater_id', async () => {
     const entries = [gcode('1'), cfg(config(plateXml('1', 'First'), plateXml('1', 'Second')))];
     expect(await names(entries)).toEqual(['First']);
@@ -135,6 +148,42 @@ describe('plate displayName from model_settings.config', () => {
     expect(o.metadata.warnings).toEqual([
       { code: 'metadata-truncated', message: 'model_settings.config exceeds maxMetadataBytes; skipped' }
     ]);
+  });
+
+  it('a names read that would starve the plate stream is skipped with a warning (plate 850, config 511, total 950)', async () => {
+    const plate: BuildEntry = { name: 'Metadata/plate_1.gcode', data: `${'g'.repeat(849)}\n`, deflate: true };
+    const text = config(plateXml('1', 'Base')).padEnd(511, ' ');
+    expect(text.length).toBe(511);
+    const bytes = buildZip([plate, cfg(text)]).bytes;
+    const o = await openGcode3mf(bytes, { maxExpandedBytesTotal: 950 });
+    expect(o.plates[0].displayName).toBeUndefined();
+    expect(o.metadata.warnings).toEqual([
+      {
+        code: 'metadata-truncated',
+        message: 'model_settings.config skipped: with the largest plate it would exceed maxExpandedBytesTotal'
+      }
+    ]);
+    const reader = o.openPlate(0).getReader();
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+    }
+    expect(total).toBe(850);
+    // Control: a total that fits both reads the name, no warning.
+    const roomy = await openGcode3mf(bytes, { maxExpandedBytesTotal: 1361 });
+    expect(roomy.plates[0].displayName).toBe('Base');
+    expect(roomy.metadata.warnings).toEqual([]);
+  });
+
+  it('the skip check uses the LARGEST plate, not the first or smallest (plates 100 and 850, config 511, total 950)', async () => {
+    const small: BuildEntry = { name: 'Metadata/plate_1.gcode', data: `${'g'.repeat(99)}\n`, deflate: true };
+    const large: BuildEntry = { name: 'Metadata/plate_2.gcode', data: `${'g'.repeat(849)}\n`, deflate: true };
+    const text = config(plateXml('1', 'Base')).padEnd(511, ' ');
+    const o = await openGcode3mf(buildZip([small, large, cfg(text)]).bytes, { maxExpandedBytesTotal: 950 });
+    expect(o.plates.map((p) => p.displayName)).toEqual([undefined, undefined]);
+    expect(o.metadata.warnings).toHaveLength(1);
   });
 
   it('an unreadable config (bad CRC) warns, gives no names and still opens the plates', async () => {

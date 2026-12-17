@@ -208,7 +208,7 @@ function filamentsFromSettings(settings: Record<string, unknown>): FilamentInfo[
 
 const PLATE_NAME_MAX = 256;
 // eslint-disable-next-line no-control-regex
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
 const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
 /** Decode the XML character references in an attribute value; a malformed or out-of-range one stays as written. */
@@ -243,7 +243,8 @@ function plateNamesFromConfig(xml: string): Map<number, string> {
     const idM = /key="plater_id"\s+value="(\d{1,15})"/i.exec(block);
     const nameM = /key="plater_name"\s+value="([^"]*)"/i.exec(block);
     if (idM === null || nameM === null) continue;
-    const name = decodeXml(nameM[1]).replace(CONTROL_CHARS, '').trim().slice(0, PLATE_NAME_MAX);
+    // Cap by code points, so the cut can never leave half of a surrogate pair.
+    const name = Array.from(decodeXml(nameM[1]).replace(CONTROL_CHARS, '').trim()).slice(0, PLATE_NAME_MAX).join('');
     const id = parseInt(idM[1], 10);
     if (name.length > 0 && !names.has(id)) names.set(id, name);
   }
@@ -342,6 +343,15 @@ export async function openGcode3mf(bytes: Uint8Array, requested?: ContainerLimit
   if (namesEntry !== undefined) {
     if (namesEntry.uncompressedSize > limits.maxMetadataBytes) {
       warnings.push({ code: 'metadata-truncated', message: 'model_settings.config exceeds maxMetadataBytes; skipped' });
+    } else if (
+      namesEntry.uncompressedSize + Math.max(...plates.map((p) => p.estimatedBytes)) >
+      limits.maxExpandedBytesTotal
+    ) {
+      // The names are cosmetic: never let reading them starve the shared budget the plate's G-code stream needs.
+      warnings.push({
+        code: 'metadata-truncated',
+        message: 'model_settings.config skipped: with the largest plate it would exceed maxExpandedBytesTotal'
+      });
     } else {
       try {
         plateNames = plateNamesFromConfig(
