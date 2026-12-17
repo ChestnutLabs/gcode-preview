@@ -181,6 +181,28 @@ export class SuiteStubWorker {
   static plates: (number | undefined)[] = [];
   /** The `input` of each parse any SuiteStubWorker was sent, in order, as the session posted it (a Blob stays a Blob). */
   static inputs: unknown[] = [];
+  /**
+   * Hold mode: a parse stays open until {@link SuiteStubWorker.finishHeld}; a cancel is still acknowledged. Lets a case
+   * switch the source or plate while a parse runs. Reset it with `holdParses = false` (and `finishHeld()`) after.
+   */
+  static holdParses = false;
+  private static held: Array<{ worker: SuiteStubWorker; id: number }> = [];
+  /** Parses open right now in hold mode: more than one means the controller let two run at once. */
+  static heldCount(): number {
+    return SuiteStubWorker.held.length;
+  }
+  /** With {@link holdParses}: a cancel is acknowledged only by the next {@link finishHeld}, so later calls pile up behind it. */
+  static holdCancels = false;
+  private static heldCancels: Array<{ worker: SuiteStubWorker; id: number }> = [];
+  /** Acknowledge every held cancel, then complete every held parse with `done`. */
+  static finishHeld(): void {
+    const cancels = SuiteStubWorker.heldCancels;
+    SuiteStubWorker.heldCancels = [];
+    for (const { worker, id } of cancels) worker.ackCancel(id);
+    const open = SuiteStubWorker.held;
+    SuiteStubWorker.held = [];
+    for (const { worker, id } of open) worker.done(id);
+  }
   onmessage: ((ev: { data: unknown }) => void) | null = null;
   onerror: ((err: unknown) => void) | null = null;
   /** `ir` overrides the IR every parse returns (default {@link makeTestIR}). */
@@ -190,7 +212,34 @@ export class SuiteStubWorker {
   ) {
     SuiteStubWorker.created++;
   }
+  private ackCancel(id: number): void {
+    SuiteStubWorker.held = SuiteStubWorker.held.filter((h) => h.id !== id);
+    queueMicrotask(() => this.onmessage?.({ data: { v: 1, type: 'cancelled', id } }));
+  }
+  private done(id: number): void {
+    this.onmessage?.({
+      data: {
+        v: 1,
+        type: 'done',
+        id,
+        ir: this.ir === undefined ? makeTestIR() : this.ir(),
+        stats: { bytes: 1_000, wallMs: 1 },
+        metadata: this.machine === undefined ? undefined : { machine: this.machine }
+      }
+    });
+  }
   postMessage(msg: { type: string; id: number; input?: unknown; opts?: { plate?: number } }): void {
+    if (msg.type === 'parse' && SuiteStubWorker.holdParses) {
+      SuiteStubWorker.plates.push(msg.opts?.plate);
+      SuiteStubWorker.inputs.push(msg.input);
+      SuiteStubWorker.held.push({ worker: this, id: msg.id });
+      return;
+    }
+    if (msg.type === 'cancel' && SuiteStubWorker.held.some((h) => h.id === msg.id)) {
+      if (SuiteStubWorker.holdCancels) SuiteStubWorker.heldCancels.push({ worker: this, id: msg.id });
+      else this.ackCancel(msg.id);
+      return;
+    }
     if (msg.type === 'parse') {
       SuiteStubWorker.plates.push(msg.opts?.plate);
       SuiteStubWorker.inputs.push(msg.input);
@@ -1766,6 +1815,51 @@ export function runComponentConformanceSuite(name: string, api: TestApi, harness
       await m.setSource(new Uint8Array(1_000)); // a new file keeps the plate the prop holds
       await m.settle();
       expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2,2]');
+      await m.unmount();
+    });
+
+    // AnyBridge ask 1 (v0.26.0): a consumer needs no queue of its own. Changing the source or the plate while a parse runs
+    // cancels it; the last change wins and parses once; no second parse starts while one is open (that is E_BUSY).
+    it('source and plate changed during a parse: the last one wins, one parse at a time, no error', async () => {
+      let ready = 0;
+      const failures: unknown[] = [];
+      const m = await harness.mount(
+        { ...quiet, onReady: () => ready++, onError: (p) => failures.push(p), onParseError: (p) => failures.push(p) },
+        { plate: 0, retainSource: 'copy' }
+      );
+      if (m.setSource === undefined || m.setPlate === undefined) {
+        throw new Error('harness must implement setSource and setPlate (#613)');
+      }
+      SuiteStubWorker.plates.length = 0;
+      SuiteStubWorker.holdParses = true;
+      SuiteStubWorker.holdCancels = true; // the worker is slow to acknowledge, so every later change waits on the same cancel
+      try {
+        await m.setSource(new Uint8Array(1_000)); // starts a parse that stays open
+        await m.settle();
+        expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[0]');
+        expect(SuiteStubWorker.heldCount()).toBe(1);
+        await m.setPlate(1); // mid-parse: cancels it, then re-parses the retained source with plate 1
+        await m.settle();
+        await m.setSource(new Uint8Array(1_000)); // mid-parse again: a new file, which keeps the plate the prop holds
+        await m.settle();
+        await m.setPlate(2);
+        await m.settle();
+        await m.setPlate(3);
+        await m.settle();
+        expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[0]'); // four changes are waiting; none has started
+        SuiteStubWorker.finishHeld(); // the cancel is acknowledged: only the last change starts
+        await m.settle();
+        expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[0,3]');
+        expect(SuiteStubWorker.heldCount()).toBe(1);
+        SuiteStubWorker.finishHeld();
+        await m.settle();
+        expect(ready).toBe(1); // only the last change loaded a file
+        expect(JSON.stringify(failures)).toBe('[]'); // nothing surfaced as an error (E_BUSY)
+      } finally {
+        SuiteStubWorker.holdParses = false;
+        SuiteStubWorker.holdCancels = false;
+        SuiteStubWorker.finishHeld();
+      }
       await m.unmount();
     });
   });
