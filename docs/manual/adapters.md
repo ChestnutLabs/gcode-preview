@@ -154,6 +154,13 @@ const label = (p: PlateSummary): string => p.displayName ?? (p.number !== undefi
 // plates 1 and 3, the second renamed "Lid": ["Plate 1", "Lid"]
 ```
 
+**You do not need your own queue.** Changing `source` or `plate` while a parse is running (a picker that fires
+on every arrow key, a quick plate switch) is safe on every adapter. The running parse is cancelled, the
+calls that arrive meanwhile wait for it, and only the newest of the waiting calls parses: older calls resolve
+`{ ok: false, cancelled: true }`, no second parse starts while one is open, and `E_BUSY` never reaches you.
+Do not hold a pick back until the build finishes, and do not hand the preview a fresh copy of the bytes just
+to force a re-parse. A superseded call emits no `parse-error`.
+
 What is kept depends on the source:
 
 - A **`Blob`** (a `File` is one) is kept automatically. It is a handle, so this costs no memory, and it is the
