@@ -72,10 +72,29 @@ describe('inflate settles on every exit (no hang on a hostile DEFLATE block)', (
     expect(e === 'HANG' ? 'HANG' : e.code).toBe('E_BGCODE_BOMB');
   }, 20000);
 
-  it('a thumbnail that declares 1 KiB but inflates to 4 MiB throws E_BGCODE_BOMB (metadata path)', async () => {
-    const f = await assembleBgcode([deflated(THUMB, 4 * MiB, 1024)], { checksum: 'none' });
-    const e = await settleWithin(openBgcode(f, { metadata: true }));
-    expect(e === 'HANG' ? 'HANG' : e.code).toBe('E_BGCODE_BOMB');
+  it('a thumbnail that declares 1 KiB but inflates to 4 MiB is skipped with a warning, G-code kept (does not hang)', async () => {
+    const f = await assembleBgcode(
+      [
+        { type: GCODE, compression: 0, encoding: 0, data: new TextEncoder().encode('G1 X1\n') },
+        deflated(THUMB, 4 * MiB, 1024)
+      ],
+      { checksum: 'none' }
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const r = await Promise.race([
+      openBgcode(f, { metadata: true }),
+      new Promise<'HANG'>((resolve) => (timer = setTimeout(() => resolve('HANG'), 10000)))
+    ]);
+    clearTimeout(timer);
+    if (r === 'HANG') throw new Error('HANG');
+    expect(r.thumbnails).toEqual([]);
+    expect(new TextDecoder().decode(r.gcode)).toBe('G1 X1\n');
+    expect(r.warnings.length).toBe(1);
+    expect(r.warnings[0].code).toBe('bgcode-metadata-invalid');
+    // The size is the stream chunk that crossed the declared 1024, so only the prefix is pinned.
+    expect(
+      r.warnings[0].message.startsWith('block at offset 26 skipped: deflate output exceeds the declared/limit size (')
+    ).toBe(true);
   }, 20000);
 
   it('a truncated 4 MiB stream throws E_BGCODE_INFLATE (cancelling an errored reader is swallowed)', async () => {

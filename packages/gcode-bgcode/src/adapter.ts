@@ -116,10 +116,16 @@ function streamOf(bytes: Uint8Array): BgcodeStreamLike {
  * metadata + thumbnails. Errors are the structured `ContainerError`s from {@link openBgcode}.
  */
 export async function openBgcodeContainer(bytes: Uint8Array): Promise<OpenedBgcode> {
-  const { gcode, settings, thumbnails, droppedThumbnails } = await openBgcode(bytes, { metadata: true });
+  const {
+    gcode,
+    settings,
+    thumbnails,
+    droppedThumbnails,
+    warnings: blockWarnings
+  } = await openBgcode(bytes, { metadata: true });
   const raw: Record<string, string> = {};
   for (const key of RAW_WHITELIST) if (settings[key] !== undefined) raw[key] = settings[key];
-  const warnings: { code: string; message: string }[] = [];
+  const warnings: { code: string; message: string }[] = [...blockWarnings];
   const machine = machineFrom(settings, warnings);
   if (droppedThumbnails > 0) {
     warnings.push({

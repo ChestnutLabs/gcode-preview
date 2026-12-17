@@ -354,7 +354,7 @@ describe('metadata + thumbnail blocks (behaviour that holds regardless of how th
     expect((await openBgcode(f)).settings).toEqual({}); // metadata: false leaves them undecoded
   });
 
-  it('a metadata block that inflates short of its declared size throws E_BGCODE_SIZE', async () => {
+  it('a metadata block that inflates short of its declared size is skipped with a warning, G-code kept', async () => {
     const ini = enc('printer_model = MK4\n');
     const f = await assembleBgcode([
       g,
@@ -366,12 +366,15 @@ describe('metadata + thumbnail blocks (behaviour that holds regardless of how th
         preCompressed: { stored: zlibOf(ini), uncompressedSize: ini.length + 1 }
       }
     ]);
-    const e = await rejection(openBgcode(f, { metadata: true }));
-    expect(e.code).toBe('E_BGCODE_SIZE');
-    expect(e.message).toBe(`deflate size disagreement (${ini.length} vs ${ini.length + 1})`);
+    const r = await openBgcode(f, { metadata: true });
+    expect(r.settings).toEqual({});
+    expect(dec(r.gcode)).toBe('G1 X1\n');
+    expect(r.warnings).toEqual([
+      { code: 'bgcode-metadata-invalid', message: 'block at offset 30 skipped: deflate size disagreement (20 vs 21)' }
+    ]);
   });
 
-  it('a thumbnail that inflates past its declared size throws E_BGCODE_BOMB', async () => {
+  it('a thumbnail that inflates past its declared size is skipped with a warning, G-code kept', async () => {
     const f = await assembleBgcode([
       g,
       {
@@ -382,9 +385,14 @@ describe('metadata + thumbnail blocks (behaviour that holds regardless of how th
         preCompressed: { stored: zlibOf(A(64)), uncompressedSize: 63 }
       }
     ]);
-    const e = await rejection(openBgcode(f, { metadata: true }));
-    expect(e.code).toBe('E_BGCODE_BOMB');
-    expect(e.message).toBe('deflate output exceeds the declared/limit size (64)');
+    const r = await openBgcode(f, { metadata: true });
+    expect(r.thumbnails).toEqual([]);
+    expect(r.warnings).toEqual([
+      {
+        code: 'bgcode-metadata-invalid',
+        message: 'block at offset 30 skipped: deflate output exceeds the declared/limit size (64)'
+      }
+    ]);
   });
 });
 

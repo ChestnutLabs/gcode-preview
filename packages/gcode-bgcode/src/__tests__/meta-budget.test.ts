@@ -81,19 +81,30 @@ describe('#450 metadata + thumbnail budget (32 MiB, internal)', () => {
     expect(new TextDecoder().decode(r.gcode)).toBe('G1 X1\n');
   });
 
-  it('a DEFLATE thumbnail of budget+1 throws E_BGCODE_BOMB before decompressing', async () => {
+  it('a DEFLATE thumbnail of budget+1 is skipped with a warning before decompressing; the G-code is kept', async () => {
     const f = await assembleBgcode([gcode, zeroThumb(BUDGET + 1)], { checksum: 'none' });
-    const e = await rejection(openBgcode(f, { metadata: true }));
-    expect(e.code).toBe('E_BGCODE_BOMB');
-    expect(e.message).toBe('metadata/thumbnail blocks exceed the internal budget (33554433)');
+    const r = await openBgcode(f, { metadata: true });
+    expect(r.thumbnails).toEqual([]);
+    expect(new TextDecoder().decode(r.gcode)).toBe('G1 X1\n');
+    expect(r.warnings).toEqual([
+      {
+        code: 'bgcode-metadata-invalid',
+        message: 'block at offset 26 skipped: metadata/thumbnail blocks exceed the internal budget (33554433)'
+      }
+    ]);
   });
 
   it('a None-compressed thumbnail is bounded too (at budget passes, +1 throws)', async () => {
     const ok = await openBgcode(noneThumbFile(BUDGET), { metadata: true });
     expect(ok.thumbnails[0].bytes.length).toBe(33554432);
-    const e = await rejection(openBgcode(noneThumbFile(BUDGET + 1), { metadata: true }));
-    expect(e.code).toBe('E_BGCODE_BOMB');
-    expect(e.message).toBe('metadata/thumbnail blocks exceed the internal budget (33554433)');
+    const over = await openBgcode(noneThumbFile(BUDGET + 1), { metadata: true });
+    expect(over.thumbnails).toEqual([]);
+    expect(over.warnings).toEqual([
+      {
+        code: 'bgcode-metadata-invalid',
+        message: 'block at offset 10 skipped: metadata/thumbnail blocks exceed the internal budget (33554433)'
+      }
+    ]);
   });
 
   it('the budget is an aggregate across thumbnail + INI blocks (sum at budget passes)', async () => {
@@ -111,15 +122,29 @@ describe('#450 metadata + thumbnail budget (32 MiB, internal)', () => {
     expect(r.settings.print_key).toBe('yes');
   });
 
-  it('the aggregate at budget+1 throws, before the INI block is decoded or parsed', async () => {
+  it('the aggregate at budget+1 skips the INI block with a warning, before it is decoded or parsed', async () => {
     const half = 16777216;
     const f = await assembleBgcode([gcode, zeroThumb(half), iniBlock(half + 1)], { checksum: 'none' });
-    const e = await rejection(openBgcode(f, { metadata: true }));
-    expect(e.code).toBe('E_BGCODE_BOMB');
-    expect(e.message).toBe('metadata/thumbnail blocks exceed the internal budget (33554433)');
+    const r = await openBgcode(f, { metadata: true });
+    expect(r.thumbnails.map((t) => t.bytes.length)).toEqual([16777216]);
+    expect(r.settings).toEqual({});
+    expect(r.warnings.length).toBe(1);
+    expect(r.warnings[0].code).toBe('bgcode-metadata-invalid');
+    expect(r.warnings[0].message).toMatch(
+      /^block at offset \d+ skipped: metadata\/thumbnail blocks exceed the internal budget \(33554433\)$/
+    );
   });
 
-  it('a heatshrink block that over-expands is cut at the REMAINING budget, not the G-code limit', async () => {
+  it('once the budget is exceeded every later metadata block is skipped, even one that would fit', async () => {
+    const small: AssembleBlock = { type: PRINTER_META, compression: NONE, encoding: 0, data: enc('k = v') };
+    const f = await assembleBgcode([gcode, zeroThumb(BUDGET), zeroThumb(1), small], { checksum: 'none' });
+    const r = await openBgcode(f, { metadata: true });
+    expect(r.thumbnails.map((t) => t.bytes.length)).toEqual([33554432]);
+    expect(r.settings).toEqual({});
+    expect(r.warnings.length).toBe(1);
+  });
+
+  it('a heatshrink block that over-expands is cut at the REMAINING budget (skipped with a warning), not the G-code limit', async () => {
     // Use all but 10 bytes of the budget, then a heatshrink thumbnail that declares 1 byte but expands to 33.
     const hs = heatshrinkRun(2);
     const f = await assembleBgcode(
@@ -136,9 +161,11 @@ describe('#450 metadata + thumbnail budget (32 MiB, internal)', () => {
       ],
       { checksum: 'none' }
     );
-    const e = await rejection(openBgcode(f, { metadata: true }));
-    expect(e.code).toBe('E_BGCODE_BOMB');
-    expect(e.message).toBe('heatshrink output exceeds the limit (10)');
+    const r = await openBgcode(f, { metadata: true });
+    expect(r.thumbnails.map((t) => t.bytes.length)).toEqual([33554422]);
+    expect(r.warnings.length).toBe(1);
+    expect(r.warnings[0].code).toBe('bgcode-metadata-invalid');
+    expect(r.warnings[0].message).toMatch(/^block at offset \d+ skipped: heatshrink output exceeds the limit \(10\)$/);
   });
 
   it('the heatshrink run helper really expands (sanity for the test above)', async () => {

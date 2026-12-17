@@ -80,6 +80,17 @@ export interface BgcodeDecodeResult {
   thumbnails: BgcodeThumbnail[];
   /** Thumbnail blocks left out of `thumbnails` because their width or height is 0 (only when `metadata: true`). */
   droppedThumbnails: number;
+  /**
+   * Metadata or thumbnail blocks that were skipped because they are damaged or over budget (code
+   * `bgcode-metadata-invalid`). The G-code is still decoded. Empty when every block was good.
+   */
+  warnings: BgcodeWarning[];
+}
+
+/** A non-fatal problem found in a metadata or thumbnail block; the block is skipped and the G-code kept. */
+export interface BgcodeWarning {
+  code: 'bgcode-metadata-invalid';
+  message: string;
 }
 
 export interface BgcodeDecodeOptions {
@@ -91,8 +102,10 @@ export interface BgcodeDecodeOptions {
   maxOutputBytes?: number;
   /**
    * Also decode the metadata (INI) + thumbnail blocks into `settings`/`thumbnails` (default false).
-   * These blocks share a fixed 32 MiB internal budget, separate from `maxOutputBytes`; a file whose
-   * metadata + thumbnails exceed it fails with `E_BGCODE_BOMB`.
+   * These blocks share a fixed 32 MiB internal budget, separate from `maxOutputBytes`; once a block
+   * would exceed it, that block and every later metadata/thumbnail block is skipped with a warning.
+   * A damaged metadata or thumbnail block (bad CRC, unknown compression, size disagreement) is skipped
+   * the same way. Only a damaged G-code block, or a damaged block header, rejects the file.
    */
   metadata?: boolean;
 }
@@ -274,6 +287,11 @@ export async function openBgcode(bytes: Uint8Array, opts: BgcodeDecodeOptions = 
   const settings: Record<string, string> = {};
   const thumbnails: BgcodeThumbnail[] = [];
   let droppedThumbnails = 0;
+  const warnings: BgcodeWarning[] = [];
+  const skip = (blockStart: number, why: string): void => {
+    warnings.push({ code: 'bgcode-metadata-invalid', message: `block at offset ${blockStart} skipped: ${why}` });
+  };
+  let metaStopped = false; // the budget ran out: no further metadata/thumbnail block is decoded
   let totalOut = 0;
   let metaUsed = 0; // bytes decoded so far from metadata + thumbnail blocks, against META_BUDGET
   let off = 10;
@@ -315,10 +333,17 @@ export async function openBgcode(bytes: Uint8Array, opts: BgcodeDecodeOptions = 
       if (off + 4 > len) throw new ContainerError('E_BGCODE_TRUNCATED', 'truncated block checksum');
       const stored = readU32(bytes, off);
       const calc = crc32Final(crc32(bytes.subarray(blockStart, off))); // over header + params + data
-      if (stored !== calc) {
-        throw new ContainerError('E_BGCODE_CRC', `block CRC32 mismatch at offset ${blockStart}`);
-      }
       off += 4;
+      if (stored !== calc) {
+        // Only the G-code blocks are the payload: a bad checksum there rejects the file. Any other
+        // block is metadata (or a type this decoder does not know): skip it, keep the print.
+        if (type === BgcodeBlockType.GCode) {
+          throw new ContainerError('E_BGCODE_CRC', `block CRC32 mismatch at offset ${blockStart}`);
+        }
+        blocks.push({ type, compression, encoding, uncompressedSize, compressedSize });
+        skip(blockStart, 'CRC32 mismatch');
+        continue;
+      }
     }
 
     blocks.push({ type, compression, encoding, uncompressedSize, compressedSize });
@@ -330,17 +355,27 @@ export async function openBgcode(bytes: Uint8Array, opts: BgcodeDecodeOptions = 
       if (totalOut > limit)
         throw new ContainerError('E_BGCODE_BOMB', `decoded G-code exceeds the output limit (${totalOut})`);
       gcodeParts.push(decoded);
-    } else if (wantMeta && (isThumb || type === 0 || type === 2 || type === 3 || type === 4)) {
+    } else if (wantMeta && !metaStopped && (isThumb || type === 0 || type === 2 || type === 3 || type === 4)) {
       // Thumbnail or File/Printer/Print/Slicer metadata. Checked against the shared budget on the
       // DECLARED size before any allocation; decompress enforces output === declared size.
       const metaLeft = META_BUDGET - metaUsed;
       if (uncompressedSize > metaLeft) {
-        throw new ContainerError(
-          'E_BGCODE_BOMB',
-          `metadata/thumbnail blocks exceed the internal budget (${metaUsed + uncompressedSize})`
-        );
+        metaStopped = true;
+        skip(blockStart, `metadata/thumbnail blocks exceed the internal budget (${metaUsed + uncompressedSize})`);
+        continue;
       }
-      const raw = await decompress(compression, data, uncompressedSize, metaLeft);
+      let raw: Uint8Array;
+      try {
+        raw = await decompress(compression, data, uncompressedSize, metaLeft);
+      } catch (err) {
+        // A structured decode failure (unknown compression, size disagreement, bad stream, over the
+        // declared size) costs this block only. Anything else is a bug and still propagates.
+        if (err instanceof ContainerError) {
+          skip(blockStart, err.message);
+          continue;
+        }
+        throw err;
+      }
       metaUsed += raw.length;
       if (isThumb) {
         // Thumbnails are stored as image bytes (PrusaSlicer uses None compression); decompress if flagged.
@@ -368,5 +403,5 @@ export async function openBgcode(bytes: Uint8Array, opts: BgcodeDecodeOptions = 
     gcode.set(part, o);
     o += part.length;
   }
-  return { gcode, blocks, checksum: hasCrc ? 'crc32' : 'none', settings, thumbnails, droppedThumbnails };
+  return { gcode, blocks, checksum: hasCrc ? 'crc32' : 'none', settings, thumbnails, droppedThumbnails, warnings };
 }

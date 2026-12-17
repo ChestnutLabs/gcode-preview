@@ -22,7 +22,13 @@ export {
   sniffBgcode,
   openBgcode
 } from './bgcode.js';
-export type { BgcodeBlockInfo, BgcodeDecodeResult, BgcodeDecodeOptions, BgcodeThumbnail } from './bgcode.js';
+export type {
+  BgcodeBlockInfo,
+  BgcodeDecodeResult,
+  BgcodeDecodeOptions,
+  BgcodeThumbnail,
+  BgcodeWarning
+} from './bgcode.js';
 export { meatpackDecode } from './meatpack.js';
 export { heatshrinkDecode } from './heatshrink.js';
 // Container-adapter integration (DD-005 §4.4, #188 phase 4c).

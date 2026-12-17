@@ -334,15 +334,15 @@ describe('.bgcode thumbnails reach metadata.thumbnails (#433)', () => {
     const atBudget = await parseBgcode(bgcodeFile([[0, 64, 64, 33554432]]), { containers: BGCODE });
     expect((atBudget.metadata?.thumbnails ?? []).map((t) => t.bytes.length)).toEqual([33554432]);
 
-    let err: unknown;
-    try {
-      await parseBgcode(bgcodeFile([[0, 64, 64, 33554433]]), { containers: BGCODE });
-    } catch (e) {
-      err = e;
-    }
-    expect(err).toBeInstanceOf(ParseSessionError);
-    expect((err as ParseSessionError).code).toBe('E_BGCODE_BOMB');
-    expect((err as ParseSessionError).message).toBe('metadata/thumbnail blocks exceed the internal budget (33554433)');
+    // One byte over: the thumbnail is skipped with a warning and the print still parses.
+    const over = await parseBgcode(bgcodeFile([[0, 64, 64, 33554433]]), { containers: BGCODE });
+    expect(over.metadata?.thumbnails).toBeUndefined();
+    const w = over.ir.header.warnings.filter((x) => x.code === 'bgcode-metadata-invalid');
+    expect(w.map((x) => x.message)).toEqual([
+      expect.stringMatching(
+        /^block at offset \d+ skipped: metadata\/thumbnail blocks exceed the internal budget \(33554433\)$/
+      )
+    ]);
   });
 });
 

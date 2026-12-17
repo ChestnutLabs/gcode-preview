@@ -50,8 +50,12 @@ is `image/png`, `image/jpeg` or `image/qoi`), the same list `; thumbnail` commen
 `.gcode`. Up to 8 are kept, in file order. They are also available directly on
 `openBgcodeContainer(bytes).thumbnails`.
 
-Every failure — bad magic/version, CRC mismatch, truncation, unknown/unsupported codec, or a
-decompression bomb — is a structured, bounded `ContainerError` (never a crash or an unbounded read).
+Every failure in the file header or in a G-code block — bad magic/version, CRC mismatch, truncation,
+unknown/unsupported codec, or a decompression bomb — is a structured, bounded `ContainerError` (never a
+crash or an unbounded read). A damaged **metadata or thumbnail** block does not reject the file: it is
+skipped, the G-code is kept, and a `bgcode-metadata-invalid` warning names the block (`warnings` on
+`openBgcode`'s result, `metadata.warnings` on the container). That covers a CRC mismatch, an unknown
+compression id, a size that disagrees with the header, and the 32 MiB budget below.
 
 The low-level decoders check their parameters before they allocate anything, and throw `E_BGCODE_OPTION` for a bad one. For both `heatshrinkDecode` and `meatpackDecode`, `limit` must be a non-negative safe integer. For `heatshrinkDecode`, `windowBits` must be an integer from 4 to 15 and `lookaheadBits` an integer from 3 to `windowBits - 1`. `openBgcode` passes valid values itself, so this only matters if you call the decoders directly.
 
@@ -60,7 +64,7 @@ Fixed limits:
 | Limit | Value | When exceeded |
 |---|---|---|
 | Decoded G-code (`maxOutputBytes`) | 512 MiB by default | `E_BGCODE_BOMB` |
-| Metadata + thumbnail blocks, combined | 32 MiB | `E_BGCODE_BOMB` |
+| Metadata + thumbnail blocks, combined | 32 MiB | the block that crosses it, and every later one, is skipped with a warning |
 | Blocks in one file | 1,000,000 (a real file has about 8,000) | `E_BGCODE_BOMB` |
 
 A MeatPack G-code block that ends mid-token throws `E_BGCODE_MEATPACK`. Values the file declares but
