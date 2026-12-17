@@ -8,7 +8,7 @@
  * `openPlate(i)` streams exactly one payload with incremental caps and
  * end-of-stream CRC verification.
  */
-import type { MachineGeometry, FilamentInfo, Point2 } from '@chestnutlabs/toolpath-core';
+import { normalizeFileColor, type MachineGeometry, type FilamentInfo, type Point2 } from '@chestnutlabs/toolpath-core';
 import {
   ContainerError,
   ExpansionBudget,
@@ -180,13 +180,21 @@ function machineFromSettings(settings: Record<string, unknown>, warn: Warn): Mac
 export function filamentColoursFromSettings(settings: Record<string, unknown>): (string | undefined)[] {
   const colours = settings['filament_colour'];
   if (!Array.isArray(colours)) return [];
-  return colours.slice(0, 64).map((c) => (typeof c === 'string' ? c : undefined));
+  // File data: each colour is lowercase `#rrggbb` or `undefined`, never a value a consumer must re-validate.
+  return colours.slice(0, 64).map((c) => normalizeFileColor(c));
 }
 
-function filamentsFromSettings(settings: Record<string, unknown>): FilamentInfo[] | undefined {
+function filamentsFromSettings(
+  settings: Record<string, unknown>,
+  warn: (message: string) => void
+): FilamentInfo[] | undefined {
   const types = settings['filament_type'];
   if (!Array.isArray(types)) return undefined;
   const colours = filamentColoursFromSettings(settings);
+  // The entry stays (slot and type) with the bad colour dropped; one warning covers them all.
+  if (colours.some((c) => c === undefined)) {
+    warn('filament_colour is not a hex colour (#rgb, #rrggbb or #rrggbbaa); ignored');
+  }
   return types.slice(0, 64).map((t, i) => ({
     slot: i,
     type: typeof t === 'string' ? t : undefined,
@@ -265,7 +273,7 @@ export async function openGcode3mf(bytes: Uint8Array, requested?: ContainerLimit
         }
         const settings = parsed as Record<string, unknown>;
         machine = machineFromSettings(settings, (message) => warnings.push({ code: METADATA_INVALID, message }));
-        filaments = filamentsFromSettings(settings);
+        filaments = filamentsFromSettings(settings, (message) => warnings.push({ code: METADATA_INVALID, message }));
         for (const key of RAW_WHITELIST) {
           const v = settings[key];
           if (typeof v === 'string' || typeof v === 'number') raw[key] = String(v).slice(0, 4096);

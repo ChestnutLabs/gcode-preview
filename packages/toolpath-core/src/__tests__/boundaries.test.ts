@@ -79,6 +79,7 @@ describe('package boundaries (DD-002 §5)', () => {
       'emptyBounds',
       'isHousekeepingRole',
       'lineAtByte',
+      'normalizeFileColor',
       'segmentAtByte',
       'segmentAtSourceLine',
       'segmentsCompletedAtTime',

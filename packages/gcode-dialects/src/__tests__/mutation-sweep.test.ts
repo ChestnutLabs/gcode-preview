@@ -436,7 +436,7 @@ describe('slicer adapters', () => {
     ];
     const { metadata } = annotate([orcaBambu()], g.join('\n'));
     expect(metadata?.filaments?.map((f) => f.type)).toEqual(['PLA', 'PETG', 'ABS']);
-    expect(metadata?.filaments?.map((f) => f.color)).toEqual(['#FF0000', undefined, undefined]);
+    expect(metadata?.filaments?.map((f) => f.color)).toEqual(['#ff0000', undefined, undefined]);
   });
 
   it('Cura: `;TIME:0` is not a print estimate', () => {

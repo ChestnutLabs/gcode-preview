@@ -17,8 +17,8 @@ import {
 
 describe('filamentColoursFromSettings', () => {
   it('returns the filament_colour palette by slot, undefined where absent, [] when missing', () => {
-    expect(filamentColoursFromSettings({ filament_colour: ['#8080FF', '#000000'] })).toEqual(['#8080FF', '#000000']);
-    expect(filamentColoursFromSettings({ filament_colour: ['#FFF', 42] })).toEqual(['#FFF', undefined]);
+    expect(filamentColoursFromSettings({ filament_colour: ['#8080FF', '#000000'] })).toEqual(['#8080ff', '#000000']);
+    expect(filamentColoursFromSettings({ filament_colour: ['#FFF', 42] })).toEqual(['#ffffff', undefined]);
     expect(filamentColoursFromSettings({})).toEqual([]);
     expect(filamentColoursFromSettings({ filament_colour: 'nope' })).toEqual([]);
   });
@@ -70,7 +70,7 @@ describe('.gcode.3mf container (#74)', () => {
     expect(m?.confidence).toBe('known');
     expect(m?.source.adapterId).toBe('gcode-3mf');
     expect(opened.metadata.filaments?.length).toBe(2);
-    expect(opened.metadata.filaments?.[0]).toEqual({ slot: 0, type: 'PLA', color: '#22AA55' });
+    expect(opened.metadata.filaments?.[0]).toEqual({ slot: 0, type: 'PLA', color: '#22aa55' });
     expect(opened.metadata.raw['printer_model']).toBe('Chestnut Test Printer X1');
     expect(opened.metadata.raw['printable_area']).toBeUndefined(); // whitelist only
   });
