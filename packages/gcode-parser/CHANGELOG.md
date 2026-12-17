@@ -1,5 +1,31 @@
 # @chestnutlabs/gcode-parser
 
+## 0.26.0
+
+### Minor Changes
+
+- [#663](https://github.com/ChestnutLabs/gcode-preview/pull/663) [`612ad5c`](https://github.com/ChestnutLabs/gcode-preview/commit/612ad5c4e0e69e47f34a8f06342197e9d988207b) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Each plate in a `.gcode.3mf` now carries the slicer's plate number and, when the user named it, its name. `PlateEntry` (containers), `PlateSummary` (toolpath-core) and so `metadata.plates.list` and the preview's `state.plates.list` gain `number?: number` (the N of `Metadata/plate_N.gcode`; leading zeros dropped; absent when the digits are not a safe integer) and `displayName?: string` (`plater_name` from `Metadata/model_settings.config`, at most 256 characters; absent when the file has none). `name` and `index` are unchanged. The config read is bounded like `project_settings.config` (`maxMetadataBytes`, the shared expansion budget); an unreadable or oversized one adds a warning and no names. A config read (this one or `project_settings.config`) is also skipped, with a `metadata-truncated` warning, when its size plus the largest plate would exceed what is left of `maxExpandedBytesTotal`, so a tight caller budget can no longer make the plate stream fail because of a cosmetic config (the settings and the names are then absent for that open). None of these fails the open or the plate read. Additive: no adapter change, every framework already exposes `state.plates`.
+
+- [#640](https://github.com/ChestnutLabs/gcode-preview/pull/640) [`ab8d671`](https://github.com/ChestnutLabs/gcode-preview/commit/ab8d6717a00c0f241a9353f20b02cad048e28892) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Parse warnings can carry `params`: the numbers and names in their message, so you can write your own (for example, translated) text without parsing the English `message`. Five codes have them: `canned-cycle-repeat-limit` (`l`, `limit`, `left`, `repeats`), `unsupported-command` (`command`), `pen-state-conflict` (`trigger`), `line-too-long` (`length`, `limit`) and `layers-partially-inferred` (`paths`). `WARNING_PARAM_KEYS` in `@chestnutlabs/toolpath-core` lists them. A code that repeats is still reported once: `params` describe its first occurrence, as `message` and `srcByte` already do. `params` is a new optional field, and warnings without it are unchanged. Code that deep-compares whole warning objects will see the extra key on these five codes.
+
+### Patch Changes
+
+- [#631](https://github.com/ChestnutLabs/gcode-preview/pull/631) [`19282cd`](https://github.com/ChestnutLabs/gcode-preview/commit/19282cd469fe9fe2f4633b9578f29039c8df5987) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - `parseInThread()` now releases its parse session on every exit, including when the parse rejects, is aborted, or `onProgress` throws. Before, nothing disposed the session it created.
+
+- [#633](https://github.com/ChestnutLabs/gcode-preview/pull/633) [`0627cad`](https://github.com/ChestnutLabs/gcode-preview/commit/0627cad935a318746efbe4d08d92c6795eb7fd6f) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - `PenOptions`, the type of `parseOptions.pen` for pen plotters, is now exported from `@chestnutlabs/gcode-parser`, so you can import it by name: `import type { PenOptions } from '@chestnutlabs/gcode-parser'`.
+
+- [#651](https://github.com/ChestnutLabs/gcode-preview/pull/651) [`26b2fb0`](https://github.com/ChestnutLabs/gcode-preview/commit/26b2fb09a8525504449534b3df6c708d7e7d5f0d) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Documents that `parseOptions.pen.z.downAtOrBelow` is always in millimetres, including for a `G20` (inch) file.
+
+  The threshold is compared with the converted Z, so a file that works in inches still needs the threshold in
+  millimetres: for a pen that is down at 0.05 in, pass `1.27`, not `0.05`. This release only adds the option's doc
+  comment, a line in the motion coverage page, and a test that pins this. Parsing behaviour is unchanged.
+
+- Updated dependencies [[`d1a8c65`](https://github.com/ChestnutLabs/gcode-preview/commit/d1a8c65fade627e1af9a0319734cf9464f892ee8), [`612ad5c`](https://github.com/ChestnutLabs/gcode-preview/commit/612ad5c4e0e69e47f34a8f06342197e9d988207b), [`4a9686d`](https://github.com/ChestnutLabs/gcode-preview/commit/4a9686d7a0e167be74c29fa17da972fa62c10b4d), [`ab8d671`](https://github.com/ChestnutLabs/gcode-preview/commit/ab8d6717a00c0f241a9353f20b02cad048e28892)]:
+  - @chestnutlabs/toolpath-core@0.26.0
+  - @chestnutlabs/gcode-dialects@0.26.0
+  - @chestnutlabs/gcode-containers@0.26.0
+  - @chestnutlabs/gcode-bgcode@0.26.0
+
 ## 0.25.0
 
 ### Minor Changes
