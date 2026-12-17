@@ -6,7 +6,7 @@
  * inbound messages to the returned handler. The Web Worker entry (`worker.ts`)
  * is a two-line shim over this.
  */
-import type { DialectMetadata, ThumbnailData, ToolpathIR, Warning } from '@chestnutlabs/toolpath-core';
+import type { DialectMetadata, PlateSummary, ThumbnailData, ToolpathIR, Warning } from '@chestnutlabs/toolpath-core';
 import {
   parseGcodeToIRAsync,
   resolveParseLimits,
@@ -53,7 +53,7 @@ export interface DialectRunnerFactoryLike {
 /** Structural mirror of gcode-containers' adapter (DD-005 §4.4) — same composition rule as dialects. */
 export interface OpenedContainerLike {
   id: string;
-  plates: { index: number; name: string; estimatedBytes: number }[];
+  plates: { index: number; name: string; estimatedBytes: number; number?: number; displayName?: string }[];
   metadata: {
     machine?: import('@chestnutlabs/toolpath-core').MachineGeometry;
     filaments?: import('@chestnutlabs/toolpath-core').FilamentInfo[];
@@ -416,7 +416,12 @@ export function createWorkerHandler(
           // `container-multiple-plates` warning string. One plate is parsed at a time (never merged).
           if (opened.plates.length > 0) {
             metadata.plates = {
-              list: opened.plates.map((p) => ({ index: p.index, name: p.name })),
+              list: opened.plates.map((p) => {
+                const entry: PlateSummary = { index: p.index, name: p.name };
+                if (p.number !== undefined) entry.number = p.number;
+                if (p.displayName !== undefined) entry.displayName = p.displayName;
+                return entry;
+              }),
               parsed: plate ?? 0
             };
           }
