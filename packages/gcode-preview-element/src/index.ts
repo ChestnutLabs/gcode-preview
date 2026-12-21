@@ -17,6 +17,7 @@ export {
 export type {
   GcodePreviewControls,
   GcodePreviewState,
+  ParseInput,
   ParseOutcome,
   PreviewError,
   PreviewEvent,

@@ -217,16 +217,26 @@ describe('openGcode3mf budget', () => {
     }
   }
 
-  it('metadata + plate share one budget: at the total passes, one under → E_CONTAINER_LIMIT_TOTAL', async () => {
+  it('metadata + plate share one budget: at the total both read; one under, the settings are skipped and the plate still streams; under the plate itself → E_CONTAINER_LIMIT_TOTAL', async () => {
     expect(sum).toBe(111);
     const ok = await openGcode3mf(archive(), { ...L, maxExpandedBytesTotal: 111 });
     expect(ok.metadata.raw.printer_model).toBe('X');
     expect(await readPlate(ok)).toBe(90);
+    // One under: the settings read would starve the plate, so it is skipped with a warning and the plate reads.
     const tight = await openGcode3mf(archive(), { ...L, maxExpandedBytesTotal: 110 });
-    expect(tight.metadata.raw.printer_model).toBe('X');
-    const e = await asyncErr(() => readPlate(tight));
+    expect(tight.metadata.raw.printer_model).toBeUndefined();
+    expect(tight.metadata.warnings).toEqual([
+      {
+        code: 'metadata-truncated',
+        message: 'project_settings.config skipped: with the largest plate it would exceed maxExpandedBytesTotal'
+      }
+    ]);
+    expect(await readPlate(tight)).toBe(90);
+    // A total under the plate alone still fails the plate, as before.
+    const under = await openGcode3mf(archive(), { ...L, maxExpandedBytesTotal: 89 });
+    const e = await asyncErr(() => readPlate(under));
     expect(e.code).toBe('E_CONTAINER_LIMIT_TOTAL');
-    expect(e.message).toBe("entry 'metadata/plate_1.gcode' claims 90 B, past the archive's 110 B expanded total");
+    expect(e.message).toBe("entry 'metadata/plate_1.gcode' claims 90 B, past the archive's 89 B expanded total");
   });
 
   it('re-opening the same plate charges once; each archive open gets a fresh budget', async () => {

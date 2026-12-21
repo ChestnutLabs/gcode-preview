@@ -10,7 +10,9 @@ export type {
   ModelPreviewControls,
   ModelPreviewState,
   ModelViewerEvent,
-  ModelReadyInfo
+  ModelReadyInfo,
+  ModelLoadOutcome,
+  ModelPreviewError
 } from './use-model-viewer.js';
 export { ModelViewer } from './model-viewer-component.js';
 export type { ModelViewerSource } from './model-viewer-component.js';

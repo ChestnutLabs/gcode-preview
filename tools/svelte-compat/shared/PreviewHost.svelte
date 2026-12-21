@@ -24,4 +24,6 @@
   on:rendererunsupported={forward('rendererunsupported')}
   on:error={forward('error')}
   on:parseerror={forward('parseerror')}
+  on:renderstats={forward('renderstats')}
+  on:mappedprogress={forward('mappedprogress')}
 />

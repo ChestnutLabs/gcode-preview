@@ -257,6 +257,14 @@ plenty) calls `mapper.tick(now)` to catch staleness → on job end/file change, 
 `renderer.setProgress(null)`. Mapper and overlay are independently disposable; renderer disposal
 rules from DD-004 are unchanged.
 
+*Amendment (#614):* the host still owns the tick timer by default. The preview controller offers an opt-in
+alternative: `progressStaleAfterMs` (the mapper's `staleAfterMs`, plus one internal interval, at most one per
+controller, started by an observation, stopped once the position is stale and by `clearProgress()`, a new parse
+and `dispose()`) with `progressClock` for the time base. Unset, no timer exists. A clock that reads far from the
+observations' `timestampMs` keeps the interval off and records a `progress-clock-mismatch` disclosure. Every
+mapped result, from `observeProgress`, `tickProgress` and the internal tick, is also emitted as a
+`mapped-progress` event.
+
 ## 6. Errors & failure behavior
 
 The mapper never throws on observation content: malformed/NaN/negative facts are ignored

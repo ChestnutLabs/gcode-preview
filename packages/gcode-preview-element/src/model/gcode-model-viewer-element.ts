@@ -105,9 +105,10 @@ export class GcodeModelViewerElement extends HTMLElement {
   get background(): ModelBackground | undefined {
     return this._background;
   }
-  set background(v: ModelBackground | undefined) {
+  set background(v: ModelBackground | undefined | null) {
+    if (v == null) return; // null/undefined = keep the current backdrop (never white)
     this._background = v;
-    if (v !== undefined) this.controller?.controls.setBackground(v);
+    this.controller?.controls.setBackground(v);
   }
   get renderScope(): RenderScope | null {
     return this._renderScope;
@@ -134,8 +135,8 @@ export class GcodeModelViewerElement extends HTMLElement {
   get theme(): Theme | undefined {
     return this._theme;
   }
-  set theme(v: Theme | undefined) {
-    if (v === undefined) return; // replace semantics: pass `{}` to reset, there is no "unset"
+  set theme(v: Theme | undefined | null) {
+    if (v == null) return; // replace semantics: pass `{}` to reset, there is no "unset"
     resolveTheme(v); // RangeError now, not later from connectedCallback
     this._theme = v;
     this.controller?.controls.setTheme(v);
@@ -149,8 +150,8 @@ export class GcodeModelViewerElement extends HTMLElement {
   get cameraFov(): number | undefined {
     return this._cameraFov;
   }
-  set cameraFov(v: number | undefined) {
-    if (v === undefined) return;
+  set cameraFov(v: number | undefined | null) {
+    if (v == null) return;
     if (!(v >= 10 && v <= 120)) throw new RangeError(`cameraFov must be in [10, 120] degrees (got ${String(v)})`);
     this._cameraFov = v;
     this.controller?.controls.setCameraFov(v);
@@ -166,8 +167,8 @@ export class GcodeModelViewerElement extends HTMLElement {
   get pixelRatio(): PixelRatioOption | undefined {
     return this._pixelRatio;
   }
-  set pixelRatio(v: PixelRatioOption | undefined) {
-    if (v === undefined) return;
+  set pixelRatio(v: PixelRatioOption | undefined | null) {
+    if (v == null) return;
     if (v !== 'device' && !(typeof v === 'number' && v > 0 && v <= 4)) {
       throw new RangeError(`pixelRatio must be 'device' or a number in (0, 4] (got ${String(v)})`);
     }
@@ -237,8 +238,23 @@ export class GcodeModelViewerElement extends HTMLElement {
   get showVolumeCage(): boolean {
     return this.getAttribute('show-volume-cage') !== 'false';
   }
-  set showVolumeCage(v: boolean) {
+  set showVolumeCage(v: boolean | null) {
+    if (v == null) return; // null = keep the current state (default true at mount)
     this.setAttribute('show-volume-cage', v ? 'true' : 'false');
+  }
+
+  /**
+   * Re-frame the model when the canvas resizes, until the user moves the camera. Default `true`;
+   * `auto-frame-on-resize="false"` keeps the pose through resizes (any other value is the default).
+   * Construction-time only, like `camera-mode`: read when the element connects, ignored afterwards.
+   * Reflects the attribute.
+   */
+  get autoFrameOnResize(): boolean {
+    return this.getAttribute('auto-frame-on-resize') !== 'false';
+  }
+  set autoFrameOnResize(v: boolean | null) {
+    if (v == null) return; // null = keep the current state (default true at mount)
+    this.setAttribute('auto-frame-on-resize', v ? 'true' : 'false');
   }
 
   // ---- handle passthrough (parity with the other adapters) ----
@@ -251,7 +267,7 @@ export class GcodeModelViewerElement extends HTMLElement {
   get raw(): { viewer: () => ModelViewer | null } {
     return this.requireController().raw;
   }
-  setSource(input: ModelSourceInput): Promise<import('@chestnutlabs/gcode-model-renderer').ModelReadyInfo> {
+  setSource(input: ModelSourceInput): Promise<import('@chestnutlabs/gcode-model-renderer').ModelLoadOutcome> {
     return this.requireController().controls.setSource(input);
   }
   capture(opts?: CaptureOptions): Promise<Blob> {
@@ -288,6 +304,7 @@ export class GcodeModelViewerElement extends HTMLElement {
       ...(this._buildVolume !== null ? { buildVolume: this._buildVolume } : {}),
       ...(this._theme !== undefined ? { theme: this._theme } : {}),
       showVolumeCage: this.showVolumeCage,
+      autoFrameOnResize: this.autoFrameOnResize,
       ...(fov !== undefined ? { cameraFov: fov } : {}),
       ...(pixelRatio !== undefined ? { pixelRatio } : {}),
       ...(this._loaders ? { loaders: this._loaders } : {}),

@@ -11,6 +11,7 @@
  */
 import {
   MoveKind,
+  normalizeFileColor,
   type Confidence,
   type DialectMetadata,
   type FilamentInfo,
@@ -53,6 +54,7 @@ export class BufferedAnnotationSink implements AnnotationSink {
   private filamentUsage: FilamentUsage | null = null;
   private printEstimate: PrintEstimate | null = null;
   private toolInfos = new Map<number, { material?: string; colorHex?: string }>();
+  private badColorSlots = new Set<number>();
   private thumbnails: ThumbnailData[] = [];
   private raw = new Map<string, string>();
   private capabilities = new Map<string, Confidence>();
@@ -121,9 +123,25 @@ export class BufferedAnnotationSink implements AnnotationSink {
     this.machine = machine;
   }
 
+  /**
+   * A colour read from the file: `#rrggbb` (lowercase) or `undefined`. A value that is not `#rgb`/`#rrggbb` is
+   * dropped, not thrown on; the entry stays. One warning counts each slot once, however many setters see it
+   * (the Orca/Bambu adapter sets both a filament and a tool for the same slot).
+   */
+  private fileColor(slot: number, value: string | undefined): string | undefined {
+    if (value === undefined) return undefined;
+    const color = normalizeFileColor(value);
+    if (color === undefined && !this.badColorSlots.has(slot)) {
+      this.badColorSlots.add(slot);
+      this.warn(INVALID_VALUE_WARNING, 'filament_colour is not a hex colour (#rgb, #rrggbb or #rrggbbaa); ignored');
+    }
+    return color;
+  }
+
   setFilament(info: FilamentInfo): void {
-    if (this.filaments.length < MAX_FILAMENTS) this.filaments.push(info);
-    else this.truncated('filament', MAX_FILAMENTS);
+    if (this.filaments.length < MAX_FILAMENTS) {
+      this.filaments.push(info.color === undefined ? info : { ...info, color: this.fileColor(info.slot, info.color) });
+    } else this.truncated('filament', MAX_FILAMENTS);
   }
 
   setFilamentUsage(usage: FilamentUsage): void {
@@ -155,7 +173,8 @@ export class BufferedAnnotationSink implements AnnotationSink {
       this.warn(INVALID_VALUE_WARNING, `adapter '${this.adapterId}' gave unusable tool info; dropped`);
       return;
     }
-    if (this.toolInfos.size < MAX_TOOL_INFOS) this.toolInfos.set(tool, { material, colorHex });
+    if (this.toolInfos.size < MAX_TOOL_INFOS)
+      this.toolInfos.set(tool, { material, colorHex: this.fileColor(tool, colorHex) });
     else this.truncated('tool info', MAX_TOOL_INFOS);
   }
 

@@ -13,5 +13,7 @@ export type {
   ModelViewer,
   ModelViewerEvent,
   ModelReadyInfo,
+  ModelLoadOutcome,
+  ModelPreviewError,
   ModelSourceInput
 } from '@chestnutlabs/gcode-model-renderer';

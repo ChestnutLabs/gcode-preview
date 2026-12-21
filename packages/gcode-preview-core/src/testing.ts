@@ -18,7 +18,13 @@ import {
 } from '@chestnutlabs/toolpath-core';
 import type { ColorMode, GLRendererLike, RenderTargetCanvas } from '@chestnutlabs/gcode-renderer-three';
 import type { WireParseOptions } from '@chestnutlabs/gcode-parser';
-import type { GcodePreviewControls, GcodePreviewState, ParseOutcome, PreviewEvent } from './controller.js';
+import type {
+  GcodePreviewControls,
+  GcodePreviewState,
+  ParseOutcome,
+  PreviewControllerOptions,
+  PreviewEvent
+} from './controller.js';
 
 /** 2 layers × 6 extrude segments; srcByte = i*10; source byteLength 1000. */
 export function makeTestIR(): ToolpathIR {
@@ -45,6 +51,50 @@ export function makeTestIR(): ToolpathIR {
       });
     }
   }
+  return b.finalize();
+}
+
+/**
+ * {@link makeTestIR}'s 12 extrusion segments plus one wipe move on layer 1 (srcByte 120; source byteLength 1000).
+ * The 3D renderer chunks per move kind, so this IR builds as two chunks (extrude + wipe) where {@link makeTestIR}
+ * builds as one: a build paced at one chunk per frame takes two frames.
+ */
+export function makeTwoKindTestIR(): ToolpathIR {
+  const b = new ToolpathIRBuilder({
+    parserVersion: 'behavioral-suite',
+    units: 'mm',
+    unitsSource: 'known',
+    source: { byteLength: 1_000 }
+  });
+  let src = 0;
+  for (let l = 0; l < 2; l++) {
+    for (let s = 0; s < 6; s++) {
+      b.addSegment({
+        x0: 100 + s,
+        y0: 100,
+        z0: 0.2 * (l + 1),
+        x1: 101 + s,
+        y1: 100,
+        z1: 0.2 * (l + 1),
+        e: 1,
+        kind: MoveKind.Extrude,
+        layer: l,
+        srcByte: src++ * 10
+      });
+    }
+  }
+  b.addSegment({
+    x0: 106,
+    y0: 100,
+    z0: 0.4,
+    x1: 106,
+    y1: 102,
+    z1: 0.4,
+    e: 0,
+    kind: MoveKind.Wipe,
+    layer: 1,
+    srcByte: src * 10
+  });
   return b.finalize();
 }
 
@@ -127,6 +177,32 @@ export const TEST_MACHINE: MachineGeometry = {
 export class SuiteStubWorker {
   static created = 0;
   static terminated = 0;
+  /** The `plate` option of each parse any SuiteStubWorker was sent, in order (`undefined` when none was set). */
+  static plates: (number | undefined)[] = [];
+  /** The `input` of each parse any SuiteStubWorker was sent, in order, as the session posted it (a Blob stays a Blob). */
+  static inputs: unknown[] = [];
+  /**
+   * Hold mode: a parse stays open until {@link SuiteStubWorker.finishHeld}; a cancel is still acknowledged. Lets a case
+   * switch the source or plate while a parse runs. Reset it with `holdParses = false` (and `finishHeld()`) after.
+   */
+  static holdParses = false;
+  private static held: Array<{ worker: SuiteStubWorker; id: number }> = [];
+  /** Parses open right now in hold mode: more than one means the controller let two run at once. */
+  static heldCount(): number {
+    return SuiteStubWorker.held.length;
+  }
+  /** With {@link holdParses}: a cancel is acknowledged only by the next {@link finishHeld}, so later calls pile up behind it. */
+  static holdCancels = false;
+  private static heldCancels: Array<{ worker: SuiteStubWorker; id: number }> = [];
+  /** Acknowledge every held cancel, then complete every held parse with `done`. */
+  static finishHeld(): void {
+    const cancels = SuiteStubWorker.heldCancels;
+    SuiteStubWorker.heldCancels = [];
+    for (const { worker, id } of cancels) worker.ackCancel(id);
+    const open = SuiteStubWorker.held;
+    SuiteStubWorker.held = [];
+    for (const { worker, id } of open) worker.done(id);
+  }
   onmessage: ((ev: { data: unknown }) => void) | null = null;
   onerror: ((err: unknown) => void) | null = null;
   /** `ir` overrides the IR every parse returns (default {@link makeTestIR}). */
@@ -136,8 +212,37 @@ export class SuiteStubWorker {
   ) {
     SuiteStubWorker.created++;
   }
-  postMessage(msg: { type: string; id: number }): void {
+  private ackCancel(id: number): void {
+    SuiteStubWorker.held = SuiteStubWorker.held.filter((h) => !(h.worker === this && h.id === id));
+    queueMicrotask(() => this.onmessage?.({ data: { v: 1, type: 'cancelled', id } }));
+  }
+  private done(id: number): void {
+    this.onmessage?.({
+      data: {
+        v: 1,
+        type: 'done',
+        id,
+        ir: this.ir === undefined ? makeTestIR() : this.ir(),
+        stats: { bytes: 1_000, wallMs: 1 },
+        metadata: this.machine === undefined ? undefined : { machine: this.machine }
+      }
+    });
+  }
+  postMessage(msg: { type: string; id: number; input?: unknown; opts?: { plate?: number } }): void {
+    if (msg.type === 'parse' && SuiteStubWorker.holdParses) {
+      SuiteStubWorker.plates.push(msg.opts?.plate);
+      SuiteStubWorker.inputs.push(msg.input);
+      SuiteStubWorker.held.push({ worker: this, id: msg.id });
+      return;
+    }
+    if (msg.type === 'cancel' && SuiteStubWorker.held.some((h) => h.worker === this && h.id === msg.id)) {
+      if (SuiteStubWorker.holdCancels) SuiteStubWorker.heldCancels.push({ worker: this, id: msg.id });
+      else this.ackCancel(msg.id);
+      return;
+    }
     if (msg.type === 'parse') {
+      SuiteStubWorker.plates.push(msg.opts?.plate);
+      SuiteStubWorker.inputs.push(msg.input);
       queueMicrotask(() => {
         this.onmessage?.({
           data: {
@@ -227,6 +332,7 @@ export function installSuite2DProbe(): Suite2DProbe {
  * method without listing it here fails the type check.
  */
 const CONTROL_KEYS: Record<keyof GcodePreviewControls, true> = {
+  selectPlate: true,
   setLayerRange: true,
   setScrubPosition: true,
   setScrubTime: true,
@@ -269,6 +375,7 @@ const STATE_KEYS: Record<keyof GcodePreviewState, true> = {
   parseProgress: true,
   summary: true,
   metadata: true,
+  plates: true,
   activeQuality: true,
   presentation: true,
   layerCount: true,
@@ -323,6 +430,7 @@ interface Matchers {
   toBe(v: unknown): void;
   toBeNull(): void;
   toMatchObject(v: object): void;
+  toStrictEqual(v: unknown): void;
   toBeGreaterThan(v: number): void;
   toBeLessThan(v: number): void;
   toBeCloseTo(v: number, numDigits?: number): void;
@@ -462,6 +570,42 @@ export function runBehavioralSuite(name: string, api: TestApi, rawHarness: Adapt
       expect(typeof done.capabilities).toBe('object');
       expect(Array.isArray(done.warnings)).toBe(true);
       expect('metadata' in done).toBe(true);
+      await a.dispose();
+    });
+
+    it("a warning's params reach the parse-complete (ready) event unchanged (Warning.params)", async () => {
+      const withWarning = (): ToolpathIR => {
+        const ir = makeTestIR();
+        ir.header.warnings.push({
+          code: 'unsupported-command',
+          message: "unsupported command 'm701' preserved as metadata",
+          severity: 'warn',
+          srcByte: 10,
+          count: 2,
+          params: { command: 'm701' }
+        });
+        return ir;
+      };
+      const a = await harness.create({ createWorker: () => new SuiteStubWorker(undefined, withWarning) });
+      const events: PreviewEvent[] = [];
+      a.onEvent((e) => events.push(e));
+      await a.parse(new Uint8Array(1_000));
+      await a.settle();
+      const done = events.find(
+        (e): e is Extract<PreviewEvent, { type: 'parse-complete' }> => e.type === 'parse-complete'
+      );
+      if (!done) throw new Error('no parse-complete event emitted');
+      // The portable Matchers have no deep equality: compare the exact JSON (keys, order and values).
+      expect(JSON.stringify(done.warnings.find((w) => w.code === 'unsupported-command'))).toBe(
+        JSON.stringify({
+          code: 'unsupported-command',
+          message: "unsupported command 'm701' preserved as metadata",
+          severity: 'warn',
+          srcByte: 10,
+          count: 2,
+          params: { command: 'm701' }
+        })
+      );
       await a.dispose();
     });
 
@@ -674,6 +818,53 @@ export function runBehavioralSuite(name: string, api: TestApi, rawHarness: Adapt
       await a.dispose();
     });
 
+    it('selectPlate on a byte source with no retained copy resolves E_NO_RETAINED_SOURCE and changes nothing (#613)', async () => {
+      const a = await harness.create();
+      await a.parse(new Uint8Array(1_000));
+      await a.settle();
+      const before = a.getState();
+      const out = (await a.controls.selectPlate(1)) as { ok: boolean; error?: { code: string } };
+      await a.settle();
+      expect(out.ok).toBe(false);
+      expect(out.error?.code).toBe('E_NO_RETAINED_SOURCE');
+      // No parse ran: the file shown, the plate list (null for a single-plate file) and `parsing` are as they were.
+      const after = a.getState();
+      expect(after.parsing).toBe(false);
+      expect(after.segmentCount).toBe(before.segmentCount);
+      expect(after.plates).toBeNull();
+      await a.dispose();
+    });
+
+    it('selectPlate on a plain Blob (not a File) source re-parses it with that plate and completes (#613)', async () => {
+      const a = await harness.create();
+      const blob = new Blob([new Uint8Array(1_000)]);
+      expect(blob instanceof File).toBe(false);
+      SuiteStubWorker.plates.length = 0;
+      await a.parse(blob as unknown as Uint8Array);
+      await a.settle();
+      const out = (await a.controls.selectPlate(1)) as { ok: boolean; error?: { code: string } };
+      await a.settle();
+      expect(out.ok).toBe(true);
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[null,1]'); // the first parse set no plate; the re-parse rode plate 1
+      expect(a.getState().parsing).toBe(false);
+      expect(a.getState().summary).toMatchObject({ complete: true });
+      await a.dispose();
+    });
+
+    it('selectPlate rejects a plate that is not a whole number >= 0 at once, with a RangeError (#613)', async () => {
+      const a = await harness.create();
+      let caught = '';
+      for (const bad of [-1, 1.5, Number.NaN, null as unknown as number, undefined as unknown as number]) {
+        try {
+          void a.controls.selectPlate(bad);
+        } catch (err) {
+          caught += err instanceof RangeError ? 'R' : '?';
+        }
+      }
+      expect(caught).toBe('RRRRR');
+      await a.dispose();
+    });
+
     it('honors DD-005 bed precedence: consumer volume blocks auto-apply, discovery is evented', async () => {
       const a = await harness.create({ machine: TEST_MACHINE, consumerVolume: true });
       const events: PreviewEvent[] = [];
@@ -760,6 +951,31 @@ export function runBehavioralSuite(name: string, api: TestApi, rawHarness: Adapt
         }
       };
       await a.parse(hostile as unknown as Uint8Array);
+      await a.settle();
+      await a.parse(new Uint8Array(1_000));
+      await a.settle();
+      expect(log.join(',')).toBe('parse-started,parse-error:E_POST_FAILED,parse-started,parse-complete');
+      expect(a.getState().parsing).toBe(false);
+      expect(a.getState().error).toBeNull();
+      await a.dispose();
+    });
+
+    it('a plain Blob is accepted as parse input and completes', async () => {
+      const a = await harness.create();
+      const log = parseLog(a);
+      await a.parse(new Blob([new Uint8Array(1_000)]) as unknown as Uint8Array);
+      await a.settle();
+      expect(log.join(',')).toBe('parse-started,parse-complete');
+      expect(a.getState().summary).toMatchObject({ segments: 12, layers: 2, complete: true });
+      await a.dispose();
+    });
+
+    it('an already-used (detached) ArrayBuffer fails that parse with E_POST_FAILED only: the next one completes', async () => {
+      const a = await harness.create();
+      const log = parseLog(a);
+      const used = new ArrayBuffer(1_000);
+      structuredClone(used, { transfer: [used] }); // detaches `used`, as handing it to a worker once would
+      await a.parse(used as unknown as Uint8Array);
       await a.settle();
       await a.parse(new Uint8Array(1_000));
       await a.settle();
@@ -959,6 +1175,13 @@ export interface ComponentHarness {
       onError?: (payload: unknown) => void;
       /** The component's parse-error callback/event (`onParseError` / `parse-error` / `parseerror`), as delivered (#589). */
       onParseError?: (payload: unknown) => void;
+      /**
+       * The component's render-stats callback/event (`onRenderStats` / `render-stats` / `renderstats`), with the
+       * snapshot exactly as delivered (#614). Optional like `onError`; the #614 cases fail with an explicit message.
+       */
+      onRenderStats?: (stats: unknown) => void;
+      /** The component's mapped-progress callback/event (`onMappedProgress` / `mapped-progress` / `mappedprogress`), as delivered (#614). */
+      onMappedProgress?: (progress: unknown) => void;
     },
     opts?: ComponentMountOptions
   ): Promise<MountedComponent> | MountedComponent;
@@ -981,6 +1204,14 @@ export interface ComponentMountOptions {
   scrubTime?: number;
   /** The component's `layerRange` prop / `layer-range` attribute at mount (Part C). */
   layerRange?: [number, number];
+  /** The component's `progressStaleAfterMs` prop/property at mount (#614). */
+  progressStaleAfterMs?: number;
+  /** The component's `progressClock` prop/property at mount (#614). */
+  progressClock?: () => number;
+  /** The component's `plate` prop / attribute at mount (#613). */
+  plate?: number;
+  /** The component's `retainSource` prop / `retain-source` attribute at mount (#613). */
+  retainSource?: 'copy';
   /**
    * Replaces the harness's stub GL factory in the component's renderer options (#589): a factory that throws is a
    * renderer that loaded but could not start.
@@ -1005,15 +1236,24 @@ export interface MountedComponent {
   /**
    * Set the component's `source` prop/property to `bytes` (a declarative source change, not `parse()`), inside
    * the framework's update scope (Part C). Optional in the type so older harnesses compile; the Part C cases
-   * fail with an explicit message without it.
+   * fail with an explicit message without it. A plain `Blob` must reach the component's `source` unchanged.
    */
-  setSource?(bytes: Uint8Array): Promise<void> | void;
+  setSource?(bytes: Uint8Array | Blob): Promise<void> | void;
   /** Set the component's `parseOptions` prop/property, inside the framework's update scope (re-parse parity). */
   setParseOptions?(opts: WireParseOptions | undefined): Promise<void> | void;
+  /** Set the component's `plate` prop / attribute, inside the framework's update scope (#613). */
+  setPlate?(plate: number): Promise<void> | void;
   /** The bound renderer's first chunk draw count, as {@link AdapterInstance.firstChunkDrawCount} (Part C). */
   firstChunkDrawCount?(): number;
   /** The component's own preview handle's `controls` (Part C: a ready-time call, as a consumer makes it). */
   controls?(): GcodePreviewControls;
+  /**
+   * `observeProgress(obs)` on the component's own preview handle, inside the framework's update scope, returning
+   * what the handle returned (#614). Optional like `controls`; the #614 cases fail with an explicit message.
+   */
+  observeProgress?(obs: ProgressObservation): MappedProgress | null;
+  /** `tickProgress(nowMs)` on the component's own preview handle (#614). */
+  tickProgress?(nowMs: number): MappedProgress | null;
   /** Let microtask round-trips + framework effects settle. */
   settle(): Promise<void>;
   unmount(): Promise<void> | void;
@@ -1050,6 +1290,7 @@ export function emitSuiteBuild(renderer: unknown, decimationApplied: number, seg
 /** Component-level callback conformance every adapter must pass (#502). */
 export function runComponentConformanceSuite(name: string, api: TestApi, harness: ComponentHarness): void {
   const { describe, it, expect } = api;
+  const quietCallbacks = { onReady: () => undefined, onBuildComplete: () => undefined, onDisclosure: () => undefined };
   describe(`component conformance — ${name}`, () => {
     it('the disclosure callback reports the CURRENT build, after build-complete (#430)', async () => {
       const log: string[] = [];
@@ -1182,6 +1423,90 @@ export function runComponentConformanceSuite(name: string, api: TestApi, harness
       await m2.settle();
       expect(JSON.stringify(log2)).toBe(JSON.stringify(['[{"code":"non-finite-skipped","params":{"count":3}}]']));
       await m2.unmount();
+    });
+
+    // #614: the render-stats and mapped-progress events reach the consumer in its own idiom, as values equal to the
+    // ones the handle returns; the two stale-tick options reach the controller.
+    it('the render stats reach the consumer, frozen and equal to what getRenderStats returns (#614)', async () => {
+      const stats: unknown[] = [];
+      const m = await harness.mount({
+        ...quietCallbacks,
+        onRenderStats: (s) => stats.push(s)
+      });
+      if (m.controls === undefined) throw new Error('harness must implement controls (#614)');
+      await m.settle();
+      expect(stats.length).toBe(0);
+      await m.parse(new Uint8Array(1_000));
+      await m.settle();
+      if (stats.length === 0)
+        throw new Error('harness must implement onRenderStats (#614): no render stats reached it');
+      expect(stats.length).toBe(1);
+      const live = m.controls().getRenderStats();
+      expect(live).not.toBeNull();
+      // Equal and frozen, not `toBe`: a framework may wrap what it hands on (a Svelte 5 $state proxy), so the
+      // adapters promise no object identity. The controller and renderer event do (controller-progress-events).
+      expect(JSON.stringify(stats[0])).toBe(JSON.stringify(live));
+      expect(Object.isFrozen(stats[0])).toBe(true);
+      await m.unmount();
+    });
+
+    it('a mapped position reaches the consumer, equal to what observeProgress and tickProgress return (#614)', async () => {
+      const mapped: unknown[] = [];
+      const m = await harness.mount({
+        ...quietCallbacks,
+        onMappedProgress: (p) => mapped.push(p)
+      });
+      if (m.observeProgress === undefined || m.tickProgress === undefined) {
+        throw new Error('harness must implement observeProgress and tickProgress (#614)');
+      }
+      await m.parse(new Uint8Array(1_000));
+      await m.settle();
+      const a = m.observeProgress({ v: 1, timestampMs: 0, state: 'printing', position: { byte: 10 } });
+      const b = m.tickProgress(1e9);
+      await m.settle();
+      if (mapped.length === 0) throw new Error('harness must implement onMappedProgress (#614): none reached it');
+      expect(mapped.length).toBe(2);
+      expect(a).not.toBeNull();
+      expect(JSON.stringify(mapped[0])).toBe(JSON.stringify(a));
+      expect(JSON.stringify(mapped[1])).toBe(JSON.stringify(b));
+      expect((mapped[1] as MappedProgress).stale).toBe(true);
+      await m.unmount();
+    });
+
+    it('progressStaleAfterMs reaches the mapper, and progressClock reaches the stale tick (#614)', async () => {
+      const obs: ProgressObservation = { v: 1, timestampMs: 1000, state: 'printing', position: { byte: 10 } };
+      // Stale after 2 s: 2001 ms later it is stale; the default (10 s) keeps it live at the same instant.
+      const on = await harness.mount(quietCallbacks, { progressStaleAfterMs: 2000, progressClock: () => 1000 });
+      if (on.observeProgress === undefined || on.tickProgress === undefined) {
+        throw new Error('harness must implement observeProgress and tickProgress (#614)');
+      }
+      await on.parse(new Uint8Array(1_000));
+      await on.settle();
+      on.observeProgress(obs);
+      expect(on.tickProgress(3001)?.stale).toBe(true);
+      expect(on.tickProgress(3000)?.stale).toBe(false);
+      await on.unmount();
+      const off = await harness.mount(quietCallbacks);
+      await off.parse(new Uint8Array(1_000));
+      await off.settle();
+      off.observeProgress!(obs);
+      expect(off.tickProgress!(3001)?.stale).toBe(false);
+      await off.unmount();
+
+      // A clock far ahead of the observations is on another time base: a disclosure record at the next build.
+      const records: string[] = [];
+      const wrong = await harness.mount(
+        { ...quietCallbacks, onDisclosures: (r) => records.push(JSON.stringify(r)) },
+        { progressStaleAfterMs: 4000, progressClock: () => 5_000_000_000 }
+      );
+      await wrong.parse(new Uint8Array(1_000));
+      await wrong.settle();
+      wrong.observeProgress!(obs);
+      await wrong.emitBuild(1, 12);
+      await wrong.settle();
+      requireDisclosuresWired(records.map((r) => `records ${r}`));
+      expect(records[records.length - 1]).toBe('[{"code":"progress-clock-mismatch","params":{"skewMs":4999999000}}]');
+      await wrong.unmount();
     });
 
     it("2D: a Cut-only (CNC) file draws its Cut moves, and the 'cut' toggle hides and restores them (#588)", async () => {
@@ -1445,6 +1770,98 @@ export function runComponentConformanceSuite(name: string, api: TestApi, harness
       expect(ready).toBe(2);
       await m.unmount();
     });
+
+    it('a plain Blob through the declarative source prop parses and completes; a new Blob re-parses (#655)', async () => {
+      const done: number[] = [];
+      const errors: unknown[] = [];
+      const m = await harness.mount({
+        ...quiet,
+        onReady: (segments) => done.push(segments),
+        onError: (p) => errors.push(p)
+      });
+      if (m.setSource === undefined) throw new Error('harness must implement setSource (Blob source)');
+      const first = SuiteStubWorker.inputs.length;
+      await m.setSource(new Blob([new Uint8Array(1_000)]));
+      await m.settle();
+      expect(JSON.stringify(done)).toBe('[12]');
+      await m.setSource(new Blob([new Uint8Array(2_000)]));
+      await m.settle();
+      expect(JSON.stringify(done)).toBe('[12,12]');
+      expect(errors.length).toBe(0);
+      // The worker was handed the Blob itself (a handle), not bytes the component made of it.
+      expect(JSON.stringify(SuiteStubWorker.inputs.slice(first).map((i) => i instanceof Blob))).toBe('[true,true]');
+      await m.unmount();
+    });
+
+    it('the plate prop: the source parses with it, a change re-parses the retained source once, the same value does not (#613)', async () => {
+      let ready = 0;
+      const m = await harness.mount({ ...quiet, onReady: () => ready++ }, { plate: 1, retainSource: 'copy' });
+      if (m.setSource === undefined || m.setPlate === undefined) {
+        throw new Error('harness must implement setSource and setPlate (#613)');
+      }
+      SuiteStubWorker.plates.length = 0;
+      await m.setSource(new Uint8Array(1_000));
+      await m.settle();
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1]'); // the mount-time plate rides the source's parse
+      expect(ready).toBe(1);
+      await m.setPlate(2); // no bytes sent: the retained copy is re-parsed
+      await m.settle();
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2]');
+      expect(ready).toBe(2);
+      await m.setPlate(2); // unchanged: no parse
+      await m.settle();
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2]');
+      expect(ready).toBe(2);
+      await m.setSource(new Uint8Array(1_000)); // a new file keeps the plate the prop holds
+      await m.settle();
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2,2]');
+      await m.unmount();
+    });
+
+    // AnyBridge ask 1 (v0.26.0): a consumer needs no queue of its own. Changing the source or the plate while a parse runs
+    // cancels it; the last change wins and parses once; no second parse starts while one is open (that is E_BUSY).
+    it('source and plate changed during a parse: the last one wins, one parse at a time, no error', async () => {
+      let ready = 0;
+      const failures: unknown[] = [];
+      const m = await harness.mount(
+        { ...quiet, onReady: () => ready++, onError: (p) => failures.push(p), onParseError: (p) => failures.push(p) },
+        { plate: 0, retainSource: 'copy' }
+      );
+      if (m.setSource === undefined || m.setPlate === undefined) {
+        throw new Error('harness must implement setSource and setPlate (#613)');
+      }
+      SuiteStubWorker.plates.length = 0;
+      SuiteStubWorker.holdParses = true;
+      SuiteStubWorker.holdCancels = true; // the worker is slow to acknowledge, so every later change waits on the same cancel
+      try {
+        await m.setSource(new Uint8Array(1_000)); // starts a parse that stays open
+        await m.settle();
+        expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[0]');
+        expect(SuiteStubWorker.heldCount()).toBe(1);
+        await m.setPlate(1); // mid-parse: cancels it, then re-parses the retained source with plate 1
+        await m.settle();
+        await m.setSource(new Uint8Array(1_000)); // mid-parse again: a new file, which keeps the plate the prop holds
+        await m.settle();
+        await m.setPlate(2);
+        await m.settle();
+        await m.setPlate(3);
+        await m.settle();
+        expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[0]'); // four changes are waiting; none has started
+        SuiteStubWorker.finishHeld(); // the cancel is acknowledged: only the last change starts
+        await m.settle();
+        expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[0,3]');
+        expect(SuiteStubWorker.heldCount()).toBe(1);
+        SuiteStubWorker.finishHeld();
+        await m.settle();
+        expect(ready).toBe(1); // only the last change loaded a file
+        expect(JSON.stringify(failures)).toBe('[]'); // nothing surfaced as an error (E_BUSY)
+      } finally {
+        SuiteStubWorker.holdParses = false;
+        SuiteStubWorker.holdCancels = false;
+        SuiteStubWorker.finishHeld();
+        await m.unmount();
+      }
+    });
   });
 }
 
@@ -1462,4 +1879,304 @@ function requireUnsupportedWired(log: readonly string[]): void {
       'harness must implement onRendererUnsupported (#520): no renderer-unsupported reached it from a 2D mount'
     );
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// #634: every renderer option an adapter passes through reaches the renderer.
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * The renderer options every adapter passes through untouched: its `rendererOptions` (Vue, React, Svelte, the
+ * Web Component), or `renderer` on the lower-level APIs (`useGcodePreview`, `createGcodePreview`,
+ * `createPreviewController`). The adapters' own props and attributes cover the rest. Frozen, and checked both
+ * ways against the controller's `renderer` type below, so a new option fails to compile until it is listed here,
+ * given a probe in {@link runRendererOptionsSuite} and named in the adapters guide.
+ */
+export const PREVIEW_RENDERER_OPTION_KEYS = Object.freeze([
+  'mode',
+  'adjacentLayers',
+  'ghostOpacity',
+  'geometryConcurrency',
+  'geometryMemoryBudgetBytes',
+  'createGeometryWorker',
+  'createRenderer',
+  'scheduleFrame',
+  'chunksPerTick'
+] as const);
+
+/** One of {@link PREVIEW_RENDERER_OPTION_KEYS}. */
+export type PreviewRendererOptionKey = (typeof PREVIEW_RENDERER_OPTION_KEYS)[number];
+
+type ControllerRendererOptions = NonNullable<PreviewControllerOptions['renderer']>;
+/** The options every adapter exposes as its own prop or attribute, so its `rendererOptions` type omits them. */
+type DeclarativeRendererKey =
+  | 'buildVolume'
+  | 'quality'
+  | 'qualityMode'
+  | 'progressivePreview'
+  | 'cameraMode'
+  | 'cameraFov'
+  | 'pixelRatio'
+  | 'frameContent'
+  | 'interactionQuality'
+  | 'theme'
+  | 'colorMode'
+  | 'tube';
+type SameKeys<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+// Two-way: a controller option missing from the list, or a listed key the controller lacks, is a compile error.
+const rendererOptionKeysMatch: SameKeys<
+  PreviewRendererOptionKey,
+  Exclude<keyof ControllerRendererOptions, DeclarativeRendererKey>
+> = true;
+void rendererOptionKeysMatch;
+
+/** What an adapter gives {@link runRendererOptionsSuite}: one preview per call, built from its public surface. */
+export interface RendererOptionsHarness {
+  /**
+   * Mount one preview on a fresh canvas with a {@link SuiteStubWorker}, {@link makeSuiteStubGL} as `createRenderer`
+   * and a synchronous `scheduleFrame`, then spread `rendererOptions` LAST into the adapter's own `rendererOptions`
+   * (or `renderer`, for a lower-level API), so a probe's values win. Leave every other option at its default:
+   * the geometry probes need the default quality, which builds tubes. Pass `ir` on to the worker as
+   * `new SuiteStubWorker(undefined, ir)`: a probe that needs a different IR supplies it (default {@link makeTestIR}).
+   */
+  create(
+    rendererOptions: Record<string, unknown>,
+    ir?: () => ToolpathIR
+  ): Promise<RendererOptionsInstance> | RendererOptionsInstance;
+}
+
+export interface RendererOptionsInstance {
+  parse(bytes: Uint8Array): Promise<unknown>;
+  getState(): GcodePreviewState;
+  controls: GcodePreviewControls;
+  /** Let microtask round-trips + framework effects settle. */
+  settle(): Promise<void>;
+  dispose(): Promise<void> | void;
+}
+
+/** A probe shows its option reached the renderer. */
+interface RendererOptionProbe {
+  run(h: RendererOptionsHarness, expect: TestApi['expect']): Promise<void>;
+}
+
+/** Mount with `opts`, parse the suite IR and let it settle; the caller reads the instance, then disposes it. */
+async function mountAndParse(
+  h: RendererOptionsHarness,
+  opts: Record<string, unknown>,
+  ir?: () => ToolpathIR
+): Promise<RendererOptionsInstance> {
+  const a = await h.create(opts, ir);
+  await a.settle();
+  await a.parse(new Uint8Array(1_000));
+  await a.settle();
+  return a;
+}
+
+/**
+ * Settle until `done()` (bounded). The 3D renderer loads through a dynamic import, which a cold run (a fresh
+ * transform of three.js) can take many ticks to resolve.
+ */
+async function settleUntil(a: RendererOptionsInstance, done: () => boolean): Promise<void> {
+  for (let i = 0; i < 400 && !done(); i++) await a.settle();
+}
+
+/** Mount and parse with `opts`, then wait for the 3D build to finish (or the renderer to fail). */
+async function mountAndBuild3D(
+  h: RendererOptionsHarness,
+  opts: Record<string, unknown>,
+  ir?: () => ToolpathIR
+): Promise<RendererOptionsInstance> {
+  const a = await mountAndParse(h, opts, ir);
+  await settleUntil(a, () => a.getState().activeQuality !== null || a.getState().error !== null);
+  return a;
+}
+
+/** Route `getContext('2d')` to a context that records the `globalAlpha` of every stroke since the last clear. */
+function record2DStrokeAlphas(): { alphas(): number[]; restore(): void } {
+  const proto = HTMLCanvasElement.prototype;
+  const original = proto.getContext;
+  let alphas: number[] = [];
+  const ctx = {
+    strokeStyle: '',
+    lineWidth: 1,
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    globalAlpha: 1,
+    beginPath: () => undefined,
+    moveTo: () => undefined,
+    lineTo: () => undefined,
+    stroke: () => {
+      alphas.push(ctx.globalAlpha);
+    },
+    clearRect: () => {
+      alphas = [];
+    }
+  };
+  proto.getContext = function (this: HTMLCanvasElement, id: string, ...rest: unknown[]) {
+    if (id !== '2d') return (original as (...a: unknown[]) => unknown).call(this, id, ...rest);
+    return ctx;
+  } as unknown as typeof proto.getContext;
+  return {
+    alphas: () => alphas,
+    restore: () => {
+      proto.getContext = original;
+    }
+  };
+}
+
+/**
+ * The 2D stroke alphas after a parse with `opts` (mode '2d' is added), showing layers 0–1: the top layer is
+ * active, so the bottom one is its ghost.
+ */
+async function strokeAlphas2D(h: RendererOptionsHarness, opts: Record<string, unknown>): Promise<number[]> {
+  const rec = record2DStrokeAlphas();
+  try {
+    const a = await mountAndParse(h, { mode: '2d', ...opts });
+    a.controls.setLayerRange(0, 1);
+    await a.settle();
+    const alphas = [...rec.alphas()];
+    await a.dispose();
+    return alphas;
+  } finally {
+    rec.restore();
+  }
+}
+
+/** How many times a geometry-worker factory ran for a parse with `opts`; the factory throws (serial fallback). */
+async function geometryWorkersMade(h: RendererOptionsHarness, opts: Record<string, unknown>): Promise<number> {
+  let made = 0;
+  const a = await mountAndBuild3D(h, {
+    createGeometryWorker: () => {
+      made++;
+      throw new Error('suite geometry worker: refused (the build falls back to serial)');
+    },
+    ...opts
+  });
+  // A count of 0 only means something once the build ran: a renderer that never bound makes no worker either.
+  const built = a.getState().activeQuality !== null;
+  await a.dispose();
+  if (!built) throw new Error('suite: the 3D build never finished, so the worker count proves nothing');
+  return made;
+}
+
+/** How many frames a 3D build of {@link makeTwoKindTestIR} (two chunks) asks `scheduleFrame` for, with `opts`. */
+async function buildFrames(h: RendererOptionsHarness, opts: Record<string, unknown>): Promise<number> {
+  let frames = 0;
+  const a = await mountAndBuild3D(
+    h,
+    {
+      scheduleFrame: (cb: () => void) => {
+        frames++;
+        cb();
+      },
+      ...opts
+    },
+    makeTwoKindTestIR
+  );
+  const built = a.getState().activeQuality !== null && a.getState().segmentCount === 13;
+  await a.dispose();
+  if (!built) throw new Error('suite: the two-kind 3D build never finished, so the frame count proves nothing');
+  return frames;
+}
+
+// `satisfies` the full key record: a listed option without a probe is a compile error.
+const RENDERER_OPTION_PROBES = {
+  mode: {
+    async run(h, expect) {
+      // A 2D mount strokes through a 2D context; the 3D default never asks for one.
+      expect((await strokeAlphas2D(h, {})).length).toBeGreaterThan(0);
+    }
+  },
+  adjacentLayers: {
+    async run(h, expect) {
+      // The default (1) dims the layer below the active one; 0 draws the active layer only, all at full alpha.
+      const alphas = await strokeAlphas2D(h, { adjacentLayers: 0 });
+      expect(alphas.length).toBeGreaterThan(0);
+      expect(alphas.every((x) => x === 1)).toBe(true);
+    }
+  },
+  ghostOpacity: {
+    async run(h, expect) {
+      // The ghost layer is drawn at the requested opacity (default 0.25).
+      expect((await strokeAlphas2D(h, { ghostOpacity: 0.5 })).includes(0.5)).toBe(true);
+    }
+  },
+  geometryConcurrency: {
+    async run(h, expect) {
+      // A number forces the pool for this small IR ('auto' would stay serial); 'off' makes no worker.
+      expect(await geometryWorkersMade(h, { geometryConcurrency: 1 })).toBeGreaterThan(0);
+      expect(await geometryWorkersMade(h, { geometryConcurrency: 'off' })).toBe(0);
+    }
+  },
+  geometryMemoryBudgetBytes: {
+    async run(h, expect) {
+      // The renderer rejects a budget of 0 at construction: a failure to start, in state. Read before any
+      // parse, which clears the error. The 3D renderer loads on demand, so allow a few settles.
+      const a = await h.create({ geometryMemoryBudgetBytes: 0 });
+      await settleUntil(a, () => a.getState().error !== null);
+      expect(a.getState().error?.code).toBe('E_RENDERER_LOAD');
+      expect(a.getState().error?.message).toBe('geometryMemoryBudgetBytes must be a finite number > 0 (got 0)');
+      await a.dispose();
+    }
+  },
+  createGeometryWorker: {
+    async run(h, expect) {
+      expect(await geometryWorkersMade(h, { geometryConcurrency: 1 })).toBeGreaterThan(0);
+      // null is unset: the default factory, which this DOM shim has no Worker for, so the build stays serial.
+      const a = await mountAndBuild3D(h, { geometryConcurrency: 1, createGeometryWorker: null });
+      expect(a.getState().activeQuality).toBe('tubes');
+      expect(a.getState().error).toBeNull();
+      expect(a.getState().segmentCount).toBe(12);
+      await a.dispose();
+    }
+  },
+  createRenderer: {
+    async run(h, expect) {
+      let made = 0;
+      const a = await mountAndBuild3D(h, {
+        createRenderer: (canvas: HTMLCanvasElement) => {
+          made++;
+          return makeSuiteStubGL(canvas);
+        }
+      });
+      expect(made).toBe(1);
+      await a.dispose();
+    }
+  },
+  scheduleFrame: {
+    async run(h, expect) {
+      let frames = 0;
+      const a = await mountAndBuild3D(h, {
+        scheduleFrame: (cb: () => void) => {
+          frames++;
+          cb();
+        }
+      });
+      expect(frames).toBeGreaterThan(0);
+      await a.dispose();
+    }
+  },
+  chunksPerTick: {
+    async run(h, expect) {
+      // Count mode: the two-kind IR is two chunks (extrude + wipe), so one chunk per tick takes one frame more
+      // than two per tick. (Unset is time-budget mode, which is not deterministic, so it is not compared.)
+      const one = await buildFrames(h, { chunksPerTick: 1 });
+      const two = await buildFrames(h, { chunksPerTick: 2 });
+      expect(one - two).toBe(1);
+    }
+  }
+} satisfies Record<PreviewRendererOptionKey, RendererOptionProbe>;
+
+/**
+ * #634 parity case: each {@link PREVIEW_RENDERER_OPTION_KEYS} option, passed through the adapter, reaches the
+ * renderer. Run it once per public surface (the component and the lower-level API).
+ */
+export function runRendererOptionsSuite(api: TestApi, harness: RendererOptionsHarness): void {
+  const { describe, it, expect } = api;
+  describe('renderer options reach the renderer (#634)', () => {
+    for (const key of PREVIEW_RENDERER_OPTION_KEYS) {
+      const probe: RendererOptionProbe = RENDERER_OPTION_PROBES[key];
+      it(key, () => probe.run(harness, expect));
+    }
+  });
 }

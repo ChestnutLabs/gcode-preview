@@ -13,11 +13,20 @@ import {
   type ModelPreviewState,
   type ModelViewer,
   type ModelViewerEvent,
-  type ModelReadyInfo
+  type ModelReadyInfo,
+  type ModelLoadOutcome,
+  type ModelPreviewError
 } from '@chestnutlabs/gcode-model-renderer';
 import type { CaptureOptions } from '@chestnutlabs/gcode-renderer-three';
 
-export type { ModelPreviewControls, ModelPreviewState, ModelViewerEvent, ModelReadyInfo };
+export type {
+  ModelPreviewControls,
+  ModelPreviewState,
+  ModelViewerEvent,
+  ModelReadyInfo,
+  ModelLoadOutcome,
+  ModelPreviewError
+};
 /** Vue-facing options — identical to the controller's (the alias is the public name). */
 export type UseModelViewerOptions = ModelPreviewControllerOptions;
 
@@ -45,8 +54,9 @@ export function useModelViewer(options: UseModelViewerOptions = {}): ModelViewer
   watch(canvasRef, (canvas) => controller.bindCanvas(canvas));
 
   function dispose(): void {
-    offState();
+    // Dispose first: it ends a load in flight (loading -> false) and notifies, so the mirror must still listen.
     controller.dispose();
+    offState();
   }
   if (getCurrentScope() !== undefined) onScopeDispose(dispose);
 

@@ -21,21 +21,37 @@ import type {
   ProgressivePreview,
   PreparationStage,
   QualityPolicy,
+  RenderStats,
   Theme,
   TubeOptions
 } from '@chestnutlabs/gcode-renderer-three';
 import type { Confidence, DialectMetadata, DisclosureRecord, Warning } from '@chestnutlabs/toolpath-core';
-import type { FeatureRoleValue, MachineGeometry, ProgressObservation } from '@chestnutlabs/toolpath-core';
+import type {
+  FeatureRoleValue,
+  MachineGeometry,
+  MappedProgress,
+  ProgressObservation
+} from '@chestnutlabs/toolpath-core';
 import type { WireParseOptions, WorkerLike } from '@chestnutlabs/gcode-parser';
+import type { ParseInput } from '@chestnutlabs/gcode-preview-core';
 import {
   useGcodePreview,
+  type GcodePreviewHandle,
   type PreviewError,
   type PreviewEvent,
   type RendererMode,
   type UseGcodePreviewOptions
 } from './use-gcode-preview.js';
 
-export type GcodePreviewSource = Uint8Array | ArrayBuffer | File | null;
+export type GcodePreviewSource = ParseInput | null;
+
+/**
+ * What `<GcodePreview>` exposes to a template ref (#614): `ref<GcodePreviewExposed | null>` then
+ * `viewer.value?.preview.controls…`, no cast. Typed from the same handle `useGcodePreview` returns.
+ */
+export interface GcodePreviewExposed {
+  preview: GcodePreviewHandle;
+}
 
 /** The perspective lens every renderer starts with, in degrees (#520: a mount value of 50 asks for nothing). */
 const DEFAULT_LENS = 50;
@@ -43,9 +59,20 @@ const DEFAULT_LENS = 50;
 export const GcodePreview = defineComponent({
   name: 'GcodePreview',
   props: {
-    /** The one required-in-practice prop: bytes/File to parse. Changing it re-parses. */
-    source: { type: [Object, Uint8Array, ArrayBuffer, File] as PropType<GcodePreviewSource>, default: null },
+    /** The one required-in-practice prop: bytes, a Blob or a File to parse. Changing it re-parses. */
+    source: { type: [Object, Uint8Array, ArrayBuffer, Blob] as PropType<GcodePreviewSource>, default: null },
     parseOptions: { type: Object as PropType<WireParseOptions>, default: undefined },
+    /**
+     * #613: the plate of a multi-plate container (`.gcode.3mf`) to show, an index into `state.plates.list`. Set
+     * with the source it is the plate that parse loads; changed afterwards it re-parses the retained source
+     * (`controls.selectPlate`) without re-sending the file. null/unset leaves the plate to `parseOptions.plate`.
+     */
+    plate: { type: Number as PropType<number | null>, default: null },
+    /**
+     * #613: `'copy'` keeps one private copy of a byte source so `plate` / `controls.selectPlate` can re-parse it
+     * (a `Blob` or `File` source is always kept, at no cost). Read once, when the component is created.
+     */
+    retainSource: { type: String as PropType<'copy'>, default: undefined },
     /** DD-014 D5: `'3d'` (default, Three.js — loaded on demand) or `'2d'` (low-resource Canvas view). */
     renderer: { type: String as PropType<RendererMode>, default: undefined },
     /** 2D only (`renderer="2d"`): preceding "ghost" layers beneath the active one (default 1, floor 0). */
@@ -97,6 +124,11 @@ export const GcodePreview = defineComponent({
     hiddenFeatureRoles: { type: Array as PropType<FeatureRoleValue[]>, default: undefined },
     /** DD-006 live progress observation; null hides the overlay. */
     progress: { type: Object as PropType<ProgressObservation | null>, default: null },
+    /** DD-006 §5 (#614): opt-in stale tick. Staleness threshold in ms (finite, >= 0); the controller then runs ONE
+     *  internal interval while observations arrive. Unset/null: no timer. Construction-only. */
+    progressStaleAfterMs: { type: Number as PropType<number | null>, default: null },
+    /** The clock the stale tick reads, on the same time base as `progress.timestampMs` (default `Date.now`). Construction-only. */
+    progressClock: { type: Function as PropType<(() => number) | null>, default: null },
     /** Worker factory escape hatch (DD-005 slim/custom entries; D2). Factory form only —
      *  a worker INSTANCE cannot survive re-parse lifecycles the way a factory can. */
     createWorker: {
@@ -144,6 +176,10 @@ export const GcodePreview = defineComponent({
     'machine-geometry-mismatch': (_message: string) => true,
     'machine-geometry-discovered': (_machine: MachineGeometry) => true,
     'progress-presentation-changed': (_e: { mode: string; reason?: string }) => true,
+    /** #614: the render diagnostics snapshot after each build: a frozen snapshot equal to what `controls.getRenderStats()` returns. */
+    'render-stats': (_stats: RenderStats) => true,
+    /** #614: a live-progress observation or stale tick mapped onto the toolpath (DD-006): equal to what `observeProgress`/`tickProgress` return. */
+    'mapped-progress': (_progress: MappedProgress) => true,
     /** The English disclosure text, then the same disclosure as structured `{ code, params }` records (#611). */
     disclosure: (_text: string, _records: readonly DisclosureRecord[]) => true,
     /** #520: the renderer cannot honour a requested setting (e.g. a lens on the 2D renderer); once per request. */
@@ -170,7 +206,10 @@ export const GcodePreview = defineComponent({
         adjacentLayers: props.adjacentLayers,
         ...props.rendererOptions
       },
-      parseDefaults: props.parseOptions
+      parseDefaults: props.parseOptions,
+      progressStaleAfterMs: props.progressStaleAfterMs,
+      progressClock: props.progressClock,
+      retainSource: props.retainSource
     });
 
     // A MachineGeometry buildVolume prop applies post-construction (same consumer-wins effect). `!= null`: an
@@ -227,6 +266,12 @@ export const GcodePreview = defineComponent({
         case 'machine-geometry-discovered':
           emit('machine-geometry-discovered', e.machine);
           break;
+        case 'renderStats':
+          emit('render-stats', e.stats);
+          break;
+        case 'mapped-progress':
+          emit('mapped-progress', e.progress);
+          break;
         case 'error': {
           const { type: _type, ...error } = e;
           if (e.code === 'machine-geometry-mismatch') emit('machine-geometry-mismatch', e.message);
@@ -268,11 +313,18 @@ export const GcodePreview = defineComponent({
     // watchers stay change-only — making them immediate would just re-apply the same value redundantly.
     // (On the 2D renderer the four 3D-only ones are also applied once at mount when non-default; see #520.)
     let sourceParsed = false;
+    // The plate the latest parse was asked for, so a `plate` change that the same update's new source already
+    // carried does not parse twice.
+    let platePlanned: number | null = props.plate;
     watch(
       () => props.source,
       (source) => {
         if (source === null) return;
-        void preview.parse(source, props.parseOptions);
+        platePlanned = props.plate;
+        void preview.parse(
+          source,
+          props.plate == null ? props.parseOptions : { ...props.parseOptions, plate: props.plate }
+        );
         // On a source change a renderer shows the new file uncut, so re-send the view props that still hold a
         // value: the controller applies them to the file that parse loads. scrubTime goes last, so it wins over
         // scrub (as at mount). The first parse needs none: the immediate watchers below send them at mount.
@@ -285,6 +337,14 @@ export const GcodePreview = defineComponent({
         if (props.scrubTime !== null) preview.controls.setScrubTime(props.scrubTime);
       },
       { immediate: true }
+    );
+    watch(
+      () => props.plate,
+      (plate) => {
+        if (plate == null || plate === platePlanned) return;
+        platePlanned = plate;
+        void preview.controls.selectPlate(plate);
+      }
     );
     watch(
       () => props.layerRange,
@@ -441,7 +501,7 @@ export const GcodePreview = defineComponent({
     );
 
     // Template-ref access to the full handle (defineExpose per §4.1).
-    expose({ preview });
+    expose({ preview } satisfies GcodePreviewExposed);
 
     const canvasEl = ref<HTMLCanvasElement | null>(null);
     watch(canvasEl, (el) => {

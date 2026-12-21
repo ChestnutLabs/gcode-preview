@@ -316,6 +316,76 @@ describe('bind, rebind and dispose', () => {
     r.c.dispose();
   });
 
+  it('dispose during a load clears loading, notifies once, and leaves ready false (#607)', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((res) => (release = res));
+    const slow: ModelLoader = {
+      kind: 'stl',
+      parse: async () => {
+        await gate;
+        return TRI();
+      }
+    };
+    const r = rig({ loaders: [slow] });
+    r.c.bindCanvas(sizedCanvas().canvas);
+    const load = r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) });
+    expect(r.c.getState().loading).toBe(true);
+    const seen: boolean[] = [];
+    r.c.onStateChange((s) => seen.push(s.loading));
+    r.c.dispose();
+    expect(r.c.getState().loading).toBe(false);
+    expect(r.c.getState().ready).toBe(false);
+    expect(seen).toEqual([false]);
+    release();
+    await load.catch(() => undefined);
+    expect(r.c.getState().loading).toBe(false);
+    expect(r.c.getState().ready).toBe(false);
+  });
+
+  it('dispose before any canvas binds clears the loading a pending setSource set (#607)', async () => {
+    const r = rig();
+    const pending = r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) });
+    expect(r.c.getState().loading).toBe(true);
+    r.c.dispose();
+    await pending.catch(() => undefined);
+    expect(r.c.getState().loading).toBe(false);
+  });
+
+  it('dispose while idle does not notify state listeners', async () => {
+    const r = rig();
+    await ready(r);
+    const seen: boolean[] = [];
+    r.c.onStateChange((s) => seen.push(s.loading));
+    r.c.dispose();
+    expect(seen).toEqual([]);
+    expect(r.c.getState().ready).toBe(true);
+  });
+
+  it('dispose during a second load keeps the first load ready: true (#607)', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((res) => (release = res));
+    let calls = 0;
+    const loader: ModelLoader = {
+      kind: 'stl',
+      parse: async () => {
+        if (calls++ > 0) await gate;
+        return TRI();
+      }
+    };
+    const r = rig({ loaders: [loader] });
+    r.c.bindCanvas(sizedCanvas().canvas);
+    await r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) });
+    expect(r.c.getState().ready).toBe(true);
+    const second = r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(2) });
+    expect(r.c.getState().loading).toBe(true);
+    r.c.dispose();
+    expect(r.c.getState().loading).toBe(false);
+    expect(r.c.getState().ready).toBe(true);
+    release();
+    await second.catch(() => undefined);
+    expect(r.c.getState().ready).toBe(true);
+  });
+
   it('a rebind clears the previous error the moment the replay starts', async () => {
     let calls = 0;
     const flaky: ModelLoader = {
@@ -327,7 +397,10 @@ describe('bind, rebind and dispose', () => {
     };
     const r = rig({ loaders: [flaky] });
     r.c.bindCanvas(sizedCanvas().canvas);
-    await expect(r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) })).rejects.toThrow();
+    await expect(r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) })).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'E_MODEL_PARSE', message: 'first parse fails' }
+    });
     expect(r.c.getState().error).not.toBeNull();
     r.c.bindCanvas(sizedCanvas().canvas); // replays the same source; this time it parses
     expect(r.c.getState().error).toBeNull();
@@ -337,7 +410,7 @@ describe('bind, rebind and dispose', () => {
     r.c.dispose();
   });
 
-  it('a setSource made before the canvas binds settles with the replayed load, and rejects if the replay fails', async () => {
+  it('a setSource made before the canvas binds settles with the replayed load, and resolves an error if the replay fails', async () => {
     const bad: ModelLoader = {
       kind: 'stl',
       parse: () => {
@@ -347,16 +420,19 @@ describe('bind, rebind and dispose', () => {
     const r = rig({ loaders: [bad] });
     const pending = r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) });
     r.c.bindCanvas(sizedCanvas().canvas);
-    await expect(pending).rejects.toThrow('boom');
+    await expect(pending).resolves.toMatchObject({ ok: false, error: { code: 'E_MODEL_PARSE', message: 'boom' } });
     r.c.dispose();
   });
 
-  it('dispose rejects a still-waiting setSource and clears queued ops', async () => {
+  it('dispose cancels a still-waiting setSource and clears queued ops', async () => {
     const r = rig();
     const pending = r.c.controls.setSource({ kind: 'stl', bytes: new Uint8Array(1) });
     r.c.dispose();
-    await expect(pending).rejects.toThrow('E_MODEL_PREVIEW_DISPOSED');
-    await expect(r.c.controls.setSource(TRI())).rejects.toThrow('E_MODEL_PREVIEW_DISPOSED');
+    await expect(pending).resolves.toStrictEqual({ ok: false, cancelled: true });
+    await expect(r.c.controls.setSource(TRI())).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'E_MODEL_PREVIEW_DISPOSED' }
+    });
   });
 
   it('state listeners and event listeners can unsubscribe', async () => {

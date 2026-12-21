@@ -35,13 +35,31 @@ the `svelte` export condition), not from the package index. The ~24-prop default
 `ready`, `camerachange`, `parseerror`, `parsecancelled`, `parseprogress`, `stage`, `buildcomplete`,
 `qualityfallback`, `machinegeometrymismatch`/`discovered`, `progresspresentationchanged`,
 `disclosure` (the text), `disclosures` (the same notices as `{ code, params }` records; Svelte's own event, so
-`disclosure` keeps its string detail), `rendererunsupported`, `error`. A `rendererunsupported` notice for a prop set at mount dispatches
+`disclosure` keeps its string detail), `rendererunsupported`, `renderstats` (a frozen snapshot equal to `getRenderStats()`), `mappedprogress` (what `observeProgress` / `tickProgress` return), `error`. The props `progressStaleAfterMs`
+(ms; unset or `null` = no timer) and `progressClock` (`() => number`, default `Date.now`) run the stale tick for
+`progress`; both are read at mount and a bad value throws `RangeError`. A `rendererunsupported` notice for a prop set at mount dispatches
 while the component mounts, so listen with an `on:rendererunsupported` directive in the parent template; a `$on`
 attached after `new GcodePreview({ target })` misses it. The full handle is exported as `preview` (`bind:this` then `.preview`); its
 `controls` reach the imperative surface — `getRenderStats()` (render diagnostics),
 `pickSegment(ndcX, ndcY, threshold?)` (source-mapping / picking), `isColorModeAvailable(mode)`, and
 `capture(opts?)` (image `Blob`, also `preview.capture`). The handle `state` carries capability-aware
 UI data (`availableColorModes`, `hasRetractions`, `hasColorChanges`).
+
+## Multi-plate files (`.gcode.3mf`)
+
+Show another plate without sending the file again. Give the component a `File` and a `plate`; changing
+`plate` re-parses the file the preview kept, and the `plates` field of the state store lists the plates for a
+picker.
+
+```svelte
+<GcodePreview source={file} {plate} bind:this={c} />
+<!-- $state.plates (const state = c.preview.state) → { list: [{ index, name }, …], parsed } (null for a file without plates) -->
+<!-- c.preview.controls.selectPlate(2) → Promise<ParseOutcome>, the imperative form -->
+```
+
+A `File` or `Blob` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retainSource="copy"`
+(one private copy); without it `selectPlate` resolves `E_NO_RETAINED_SOURCE`. See
+[Adapters](../../docs/manual/adapters.md).
 
 ## Store/action API (build your own controls)
 
@@ -119,6 +137,9 @@ Studio look is an opt-in preset: set nothing and the viewers render as before.
 
 `ModelViewer` takes `showVolumeCage` too (default `true`; `false` drops only the wireframe and keeps the plate, grid and
 shadow), and `controls.setBuildVolumeCage(visible)` changes it live.
+
+`ModelViewer` also re-fits the model when it resizes, until the user moves the camera. `autoFrameOnResize={false}`
+keeps the camera where it is. It is read once, when the viewer mounts; changing it afterwards does nothing.
 
 `cameraFov` takes 10-120 degrees (the default is 50) and throws `RangeError` outside it. The model viewer reports
 `placement` (`known` / `inferred` / `approximated`, or `null` with no plate) and `placementOffset` in `on:ready` and its state.

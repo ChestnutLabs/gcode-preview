@@ -153,7 +153,7 @@ say which values mean "pen down", through `parseOptions.pen`. Without the option
 | Convention | Option | Pen is down when |
 |---|---|---|
 | Hobby servo, `M280 P<n> S<angle>` | `pen: { servo: { pin?, downAngles: [min, max] } }` | the latest matching `M280` has `S` from `min` to `max`, inclusive; any other `S` is pen up. `pin` limits it to one `P` number; without `pin` every servo counts |
-| Z-lift pen | `pen: { z: { downAtOrBelow } }` | the move starts and ends at `Z` ≤ `downAtOrBelow`, after the file has named a `Z` |
+| Z-lift pen | `pen: { z: { downAtOrBelow } }` | the move starts and ends at `Z` ≤ `downAtOrBelow`, after the file has named a `Z`. `downAtOrBelow` is always in millimetres, even in a `G20` (inch) file: for a pen that is down at 0.05 in, pass `1.27` |
 
 With the option set, an XY feed move made with the pen down is `Cut`. The move that plunges or lifts the
 pen, and every `G0`, stays `Travel`. `Cut` counts in `bounds`, so the drawn extent frames the drawing.

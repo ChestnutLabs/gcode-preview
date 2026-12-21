@@ -19,6 +19,8 @@ import {
   ContainerError,
   DEFAULT_CONTAINER_LIMITS,
   ExpansionBudget,
+  // @internal in gcode-containers: safe to use here because all packages version in lockstep (one release line).
+  locateModelPart,
   type ZipDirectory
 } from '@chestnutlabs/gcode-containers';
 import {
@@ -563,8 +565,6 @@ interface BuildState {
   defaultExtruderIdx: number;
   min: [number, number, number];
   max: [number, number, number];
-  /** Unique triangles (each master counted once), NOT multiplied by instance count. */
-  totalTris: number;
   /** Total placements across all masters. */
   totalInstances: number;
   /** Declared plate structure (DD-025), or `null` when the source declares none. */
@@ -614,14 +614,7 @@ function recordPlacementPlate(
  * records the placement `matrix` as an instance and expands the scene bounds by the master's local AABB
  * transformed by that matrix. So memory + the triangle budget scale with unique geometry, not copy count.
  */
-function placeMaster(
-  obj: ParsedObject,
-  part: ModelPart,
-  matrix: number[] | null,
-  key: string,
-  st: BuildState,
-  lim: ResolvedLimits
-): void {
+function placeMaster(obj: ParsedObject, part: ModelPart, matrix: number[] | null, key: string, st: BuildState): void {
   const affine = matrix ?? IDENTITY_AFFINE;
   // A nested placement multiplies its component transforms; each factor was range-checked on parse, the product may not be.
   if (!affine.every(inFloat32Range)) {
@@ -641,10 +634,8 @@ function placeMaster(
 
   const triCount = obj.tris.length / 3;
   const vertexCount = obj.vertices.length / 3;
-  st.totalTris += triCount;
-  if (st.totalTris > lim.maxTriangles) {
-    throw new ModelParseError('E_MODEL_TOO_MANY_TRIANGLES', `3MF exceeds triangle limit ${lim.maxTriangles}`);
-  }
+  // No triangle cap here: parseModelPart already bounds EVERY triangle of every part (placed or not) at
+  // maxTriangles, and a master is built once however many times it is placed, so placed triangles <= that bound.
   const positions = new Float32Array(triCount * 9);
   let colors: Float32Array | null = null;
   let objHasColor = false;
@@ -1012,22 +1003,16 @@ export async function parse3mf(
   const entryByName = (nameLower: string): ZipDirectory['entries'][number] | undefined =>
     dir.entries.find((e) => e.name.toLowerCase() === nameLower);
 
-  // Locate the primary model part: conventional path, then OPC StartPart, then any *.model.
-  let mainEntry = entryByName('3d/3dmodel.model');
-  if (mainEntry === undefined) {
-    const rels = entryByName('_rels/.rels');
-    if (rels !== undefined) {
-      let relXml: string;
-      try {
-        relXml = new TextDecoder().decode(await extractEntry(bytes, rels, climits.maxMetadataBytes, budget));
-      } catch (e) {
-        throw unzipFailure(e);
-      }
-      const target = /Target="\/?([^"]+\.model)"/i.exec(relXml)?.[1];
-      if (target !== undefined) mainEntry = entryByName(target.toLowerCase());
-    }
+  // The primary model part, by the rule the preview-kind detector uses (locateModelPart): the conventional path,
+  // then the OPC root relationship target, then any *.model. The rels read is capped like any metadata entry.
+  let mainEntry: ZipDirectory['entries'][number] | undefined;
+  try {
+    mainEntry = await locateModelPart(dir.entries, async (rels) =>
+      new TextDecoder().decode(await extractEntry(bytes, rels, climits.maxMetadataBytes, budget))
+    );
+  } catch (e) {
+    throw unzipFailure(e);
   }
-  if (mainEntry === undefined) mainEntry = dir.entries.find((e) => e.name.toLowerCase().endsWith('.model'));
   if (mainEntry === undefined) throw new ModelParseError('E_MODEL_PARSE', '3MF contains no 3D model part');
 
   // Lazily parse model parts by absolute OPC path (production-extension components reference them).
@@ -1134,7 +1119,6 @@ export async function parse3mf(
     defaultExtruderIdx,
     min: [Infinity, Infinity, Infinity],
     max: [-Infinity, -Infinity, -Infinity],
-    totalTris: 0,
     totalInstances: 0,
     plateConfig,
     objectExtruders,
@@ -1164,7 +1148,7 @@ export async function parse3mf(
     const nodeKey = `${partKey}#${objectid}`;
     if (ancestors.has(nodeKey)) throw componentCycle(objectid);
     ancestors.add(nodeKey);
-    if (obj.tris.length > 0) placeMaster(obj, part, matrix, nodeKey, st, lim);
+    if (obj.tris.length > 0) placeMaster(obj, part, matrix, nodeKey, st);
     for (const comp of obj.components) {
       const targetPart = comp.path !== undefined ? await getPartByPath(comp.path) : part;
       if (targetPart === null) continue;

@@ -30,6 +30,10 @@ runComponentConformanceSuite(
       if (opts.scrub !== undefined) el.scrub = opts.scrub;
       if (opts.scrubTime !== undefined) el.scrubTime = opts.scrubTime;
       if (opts.layerRange !== undefined) el.layerRange = opts.layerRange;
+      if (opts.progressStaleAfterMs !== undefined) el.progressStaleAfterMs = opts.progressStaleAfterMs;
+      if (opts.progressClock !== undefined) el.progressClock = opts.progressClock;
+      if (opts.plate !== undefined) el.plate = opts.plate;
+      if (opts.retainSource !== undefined) el.retainSource = opts.retainSource;
       el.rendererOptions = {
         createRenderer: opts.createGL ?? (() => makeSuiteStubGL(canvas)),
         scheduleFrame: (f) => f(),
@@ -50,6 +54,12 @@ runComponentConformanceSuite(
       });
       el.addEventListener('error', (e) => cb.onError?.((e as CustomEvent).detail));
       el.addEventListener('parse-error', (e) => cb.onParseError?.((e as CustomEvent).detail));
+      el.addEventListener('render-stats', (e) =>
+        cb.onRenderStats?.((e as CustomEvent<{ stats: unknown }>).detail.stats)
+      );
+      el.addEventListener('mapped-progress', (e) =>
+        cb.onMappedProgress?.((e as CustomEvent<{ progress: unknown }>).detail.progress)
+      );
       document.body.appendChild(el);
       await settle();
       return {
@@ -62,8 +72,13 @@ runComponentConformanceSuite(
         setParseOptions: (o) => {
           el.parseOptions = o;
         },
+        setPlate: (n) => {
+          el.plate = n;
+        },
         firstChunkDrawCount: () => el.raw.renderer()!.chunkMeshes[0].geometry.drawRange.count,
         controls: () => el.controls,
+        observeProgress: (obs) => el.observeProgress(obs),
+        tickProgress: (nowMs) => el.tickProgress(nowMs),
         settle,
         unmount: () => el.remove()
       };

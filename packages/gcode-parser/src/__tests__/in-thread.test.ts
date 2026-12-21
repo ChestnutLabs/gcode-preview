@@ -166,8 +166,8 @@ describe('parseInThread equals the worker path (#612a)', () => {
     const threeMf = await parseInThread(load('containers/mini-project.gcode.3mf'), { plate: 1 });
     expect(threeMf.metadata?.plates).toEqual({
       list: [
-        { index: 0, name: 'Metadata/plate_1.gcode' },
-        { index: 1, name: 'Metadata/plate_2.gcode' }
+        { index: 0, name: 'Metadata/plate_1.gcode', number: 1 },
+        { index: 1, name: 'Metadata/plate_2.gcode', number: 2 }
       ],
       parsed: 1
     });

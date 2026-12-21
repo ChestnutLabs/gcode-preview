@@ -15,6 +15,8 @@ export default defineConfig({
   },
   test: {
     include: ['src/__tests__/**/*.test.ts'],
+    // Type-level tests (*.test-d.ts): the package tsconfig excludes __tests__, so they compile against their own.
+    typecheck: { enabled: true, include: ['src/__tests__/**/*.test-d.ts'], tsconfig: './tsconfig.typecheck.json' },
     environment: 'node',
     globals: false,
     testTimeout: 30000

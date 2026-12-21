@@ -93,10 +93,13 @@ describe('controller remembers scope / background / interaction quality across a
 });
 
 describe('controller lifecycle edges', () => {
-  it('setSource after dispose rejects instead of hanging, and does not flip loading', async () => {
+  it('setSource after dispose resolves an E_MODEL_PREVIEW_DISPOSED error instead of hanging, and does not flip loading', async () => {
     const c = createModelPreviewController({ createRenderer: gl });
     c.dispose();
-    await expect(c.controls.setSource(sc())).rejects.toThrow('E_MODEL_PREVIEW_DISPOSED');
+    await expect(c.controls.setSource(sc())).resolves.toStrictEqual({
+      ok: false,
+      error: { code: 'E_MODEL_PREVIEW_DISPOSED', message: 'model preview is disposed' }
+    });
     expect(c.getState().loading).toBe(false);
   });
 
@@ -119,12 +122,8 @@ describe('controller lifecycle edges', () => {
     c.onEvent((e) => types.push(e.type));
     c.bindCanvas(canvas());
     const p1 = c.controls.setSource({ kind: 'slow', bytes: new Uint8Array(1) });
-    const p1Settled = p1.then(
-      () => 'resolved',
-      (e: Error) => e.message
-    );
     await c.controls.setSource(sc());
-    expect(await p1Settled).toBe('boom'); // its own caller still sees the failure
+    expect(await p1).toStrictEqual({ ok: false, cancelled: true }); // replaced: cancelled, not its failure
     const s = c.getState();
     expect(s.ready).toBe(true);
     expect(s.error).toBeNull();
@@ -136,7 +135,8 @@ describe('controller lifecycle edges', () => {
     const bad = { kind: 'bad', parse: () => Promise.reject(new Error('nope')) };
     const c = createModelPreviewController({ createRenderer: gl, loaders: [bad] });
     c.bindCanvas(canvas());
-    await expect(c.controls.setSource({ kind: 'bad', bytes: new Uint8Array(1) })).rejects.toThrow('nope');
+    const out = await c.controls.setSource({ kind: 'bad', bytes: new Uint8Array(1) });
+    expect(out).toMatchObject({ ok: false, error: { code: 'E_MODEL_PARSE', message: 'nope' } });
     expect(c.getState().error).toEqual({ code: 'E_MODEL_PARSE', message: 'nope' });
     c.dispose();
   });

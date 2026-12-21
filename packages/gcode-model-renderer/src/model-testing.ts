@@ -11,7 +11,7 @@
  * `@chestnutlabs/gcode-model-renderer/testing` subpath. Shared stub GL/controls + source makers are
  * exported so each adapter mounts headlessly the same way.
  */
-import { Vector3, type Camera, type PerspectiveCamera, type Scene } from 'three';
+import { Vector3, type Color, type Camera, type PerspectiveCamera, type Scene } from 'three';
 import type { GLRendererLike, PixelRatioOption, RenderTargetCanvas } from '@chestnutlabs/gcode-renderer-three';
 import type { ModelPreviewControls, ModelPreviewControllerOptions, ModelPreviewState } from './model-preview.js';
 import type { ModelViewerEvent } from './model-viewer.js';
@@ -50,6 +50,8 @@ export function makeModelRecordingGL(): {
   snapshot(): { fov: number; plate: boolean; cage: boolean | null; shadow: boolean; background: string };
   /** What the last frame drew: the number of model objects in the scene (after any render scope) + the background kind. */
   drawn(): { objects: number; background: string };
+  /** Hex (no #) of a plain-colour backdrop, else null. */
+  backgroundHex(): string | null;
 } {
   let last: { scene: Scene; camera: Camera } | null = null;
   return {
@@ -73,6 +75,11 @@ export function makeModelRecordingGL(): {
         shadow: scene.getObjectByName('contactShadow') !== undefined,
         background: scene.background === null ? 'null' : scene.background.constructor.name
       };
+    },
+    backgroundHex() {
+      if (last === null) throw new Error('nothing rendered yet');
+      const bg = last.scene.background;
+      return bg !== null && (bg as { isColor?: boolean }).isColor === true ? (bg as Color).getHexString() : null;
     },
     drawn() {
       if (last === null) throw new Error('nothing rendered yet');
@@ -156,20 +163,84 @@ export interface ModelAdapterInstance {
   rebind?(): Promise<void> | void;
   /** Optional: what the last frame drew (see `makeModelRecordingGL().drawn`); the mount must use that recording GL. */
   drawn?(): { objects: number; background: string };
+  /**
+   * Optional: resize the bound canvas the way the adapter's observer would (the engine's `resize(width, height)`).
+   * Required by the `autoFrameOnResize` guard (together with the `autoFrameOnResize` create option): a harness
+   * without it fails that case.
+   */
+  resize?(width: number, height: number): void;
 }
 
 export interface ModelAdapterHarness {
   /**
    * Mount one model viewer bound to a fresh canvas, wired to the stub GL + stub controls. `pixelRatio`, when
    * given, is the adapter's own pixel-ratio option at mount (prop / option / element property).
+   * `autoFrameOnResize`, when given, is the adapter's own mount-time option for it (`null` = the default).
    */
-  create(opts?: { pixelRatio?: PixelRatioOption }): Promise<ModelAdapterInstance> | ModelAdapterInstance;
+  create(opts?: {
+    pixelRatio?: PixelRatioOption;
+    autoFrameOnResize?: boolean | null;
+  }): Promise<ModelAdapterInstance> | ModelAdapterInstance;
+}
+
+/**
+ * The declarative props the SDK null rule guards (null at mount = default, null after mount = keep current).
+ * `buildVolume` / `renderScope` are not listed: null is meaningful there (no plate / whole source). Add a new
+ * nullable prop here and to every adapter's guards.
+ */
+export const REQUIRED_MODEL_NULLABLE_PROPS = [
+  'view',
+  'cameraState',
+  'background',
+  'interactionQuality',
+  'theme',
+  'cameraFov',
+  'pixelRatio',
+  'showVolumeCage'
+] as const;
+export type ModelNullableProp = (typeof REQUIRED_MODEL_NULLABLE_PROPS)[number];
+
+/** The controller setter each nullable prop drives; "null after mount" must call none of them. */
+export const MODEL_NULLABLE_PROP_SETTERS: Readonly<Record<ModelNullableProp, string>> = {
+  view: 'setView',
+  cameraState: 'setCameraState',
+  background: 'setBackground',
+  interactionQuality: 'setInteractionQuality',
+  theme: 'setTheme',
+  cameraFov: 'setCameraFov',
+  pixelRatio: 'setPixelRatio',
+  showVolumeCage: 'setBuildVolumeCage'
+};
+
+/** Every nullable prop set to null, built from {@link REQUIRED_MODEL_NULLABLE_PROPS} so a new entry is exercised everywhere. */
+export function modelNullProps(): Record<ModelNullableProp, null> {
+  return Object.fromEntries(REQUIRED_MODEL_NULLABLE_PROPS.map((k) => [k, null])) as Record<ModelNullableProp, null>;
+}
+
+/** What the recording GL last drew, as the null-prop cases read it. */
+export interface ModelLookSnapshot {
+  fov: number;
+  plate: boolean;
+  cage: boolean | null;
+  shadow: boolean;
+  background: string;
+  /** Hex of a solid backdrop colour (no #), or null when the backdrop is not a plain colour. */
+  backgroundHex: string | null;
+}
+
+/** A mounted model COMPONENT (React/Vue/Svelte component, the custom element) driven by declarative props. */
+export interface ModelComponentInstance extends ModelAdapterInstance {
+  /** Change declarative props after mount (React re-render, Vue reactive props, Svelte $set, element properties). */
+  setProps(patch: Record<string, unknown>): Promise<void>;
+  snapshot(): ModelLookSnapshot;
+  drawn(): { objects: number; background: string };
 }
 
 interface Matchers {
   toBe(v: unknown): void;
   toBeNull(): void;
   toMatchObject(v: object): void;
+  toStrictEqual(v: unknown): void;
   toBeGreaterThanOrEqual(v: number): void;
 }
 interface TestApi {
@@ -229,6 +300,7 @@ export const MODEL_VIEWER_PROP_KEYS = [
   'background',
   'interactionQuality',
   'cameraMode',
+  'autoFrameOnResize',
   'renderScope',
   'limits',
   'filamentPalette',
@@ -344,6 +416,35 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
       expect(a.getState().placement).toBeNull();
       expect(a.getState().placementOffset).toBeNull();
       await a.dispose();
+    });
+
+    it('autoFrameOnResize: false keeps the camera through a resize; true, null and unset re-frame', async () => {
+      const poses = async (autoFrameOnResize: boolean | null | undefined) => {
+        const a = await harness.create(autoFrameOnResize === undefined ? {} : { autoFrameOnResize });
+        if (!a.resize) {
+          await a.dispose();
+          throw new Error('harness must implement resize (autoFrameOnResize)');
+        }
+        a.resize(1200, 400);
+        await a.controls.setSource(makeStlModelSource());
+        await a.settle();
+        // JSON strings, so the portable matchers (`toBe`) compare poses by value.
+        const pose = (): string => JSON.stringify(a.controls.getCameraState()?.position) ?? 'none';
+        const before = pose();
+        a.resize(375, 700);
+        await a.settle();
+        const after = pose();
+        await a.dispose();
+        return { before, after };
+      };
+      const off = await poses(false);
+      expect(off.before).not.toBe('none');
+      expect(off.after).toBe(off.before);
+      for (const v of [true, null, undefined]) {
+        const on = await poses(v);
+        expect(on.before).not.toBe('none');
+        expect(on.after).not.toBe(on.before);
+      }
     });
 
     it('setCameraFov / setTheme reject invalid values synchronously, even before a source', async () => {
@@ -471,30 +572,77 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
       await a.dispose();
     });
 
-    it('overlapping setSource calls: the last one wins', async () => {
+    it('setSource resolves an outcome: a load that wins is { ok: true, result } with the model info', async () => {
       const a = await harness.create();
-      const first = a.controls.setSource(makeStlModelSource()); // one object
-      const second = a.controls.setSource(makeTwoObjectModelSource()); // two objects
-      await Promise.allSettled([first, second]);
-      await a.settle();
-      expect(a.getState().objectCount).toBe(2);
-      expect(a.getState().ready).toBe(true);
+      const out = await a.controls.setSource(makeStlModelSource());
+      expect(out.ok).toBe(true);
+      if (!out.ok) throw new Error('expected ok');
+      expect(out.result.objectCount).toBe(1);
+      expect(out.result.materials).toBe('unavailable');
       await a.dispose();
     });
 
-    it('setSource after dispose rejects E_MODEL_PREVIEW_DISPOSED (it never hangs)', async () => {
+    it('a setSource straight after create (the canvas may not be bound yet) still resolves its own outcome', async () => {
+      const a = await harness.create();
+      const out = await a.controls.setSource(makeTwoObjectModelSource()); // no settle before it
+      expect(out.ok).toBe(true);
+      if (!out.ok) throw new Error('expected ok');
+      expect(out.result.objectCount).toBe(2);
+      await a.settle();
+      expect(a.getState().objectCount).toBe(2);
+      await a.dispose();
+    });
+
+    it('a load a newer setSource replaced resolves { ok: false, cancelled: true }; the newer one wins', async () => {
+      const a = await harness.create();
+      const events: ModelViewerEvent[] = [];
+      a.onEvent((e) => events.push(e));
+      const first = a.controls.setSource(makeStlModelSource()); // one object
+      const second = a.controls.setSource(makeTwoObjectModelSource()); // two objects
+      expect(await first).toStrictEqual({ ok: false, cancelled: true });
+      const won = await second;
+      expect(won.ok).toBe(true);
+      if (!won.ok) throw new Error('expected ok');
+      expect(won.result.objectCount).toBe(2);
+      await a.settle();
+      expect(a.getState().objectCount).toBe(2);
+      expect(a.getState().ready).toBe(true);
+      expect(events.filter((e) => e.type === 'error').length).toBe(0); // a cancelled load emits nothing
+      await a.dispose();
+    });
+
+    it('setSource after dispose resolves E_MODEL_PREVIEW_DISPOSED (it never hangs, never rejects)', async () => {
       const a = await harness.create();
       await a.controls.setSource(makeStlModelSource());
       await a.settle();
       await a.dispose();
       const outcome = await Promise.race([
         a.controls.setSource(makeStlModelSource()).then(
-          () => 'resolved',
-          (e: unknown) => (e as Error).message
+          (o) => o,
+          (e: unknown) => ({ rejected: (e as Error).message })
         ),
         new Promise<string>((r) => setTimeout(() => r('still pending after 1.5 s'), 1_500))
       ]);
-      expect(outcome).toBe('E_MODEL_PREVIEW_DISPOSED');
+      expect(outcome).toMatchObject({ ok: false, error: { code: 'E_MODEL_PREVIEW_DISPOSED' } });
+    });
+
+    it('dispose while a setSource is in flight resolves it cancelled and ends loading in the adapter state (#607)', async () => {
+      const a = await harness.create();
+      // No settle: the dispose lands while the load is still running. (Not every adapter can show `loading: true`
+      // mid-flight — React's state is committed per render — so only the after-dispose state is asserted.)
+      const load = a.controls.setSource(makeStlModelSource());
+      await a.dispose();
+      expect(await load).toStrictEqual({ ok: false, cancelled: true });
+      await a.settle();
+      let loading: boolean;
+      try {
+        loading = a.getState().loading;
+      } catch (e) {
+        // Only an adapter that drops its state with the element (the Web Component) has nothing to show.
+        if (!(e instanceof Error) || !e.message.includes('not connected to the DOM')) throw e;
+        loading = false;
+      }
+      expect(loading).toBe(false);
     });
 
     it('exposes the full model controls contract on every adapter (parity guard)', async () => {
@@ -513,6 +661,103 @@ export function runModelBehavioralSuite(name: string, api: TestApi, harness: Mod
       for (const key of REQUIRED_MODEL_STATE_KEYS) {
         expect(key in s).toBe(true);
       }
+      await a.dispose();
+    });
+  });
+}
+
+/**
+ * The SDK null rule on the declarative props of the model COMPONENTS (React / Vue / Svelte components, the
+ * custom element): null at mount = the default, null after mount = keep the current value, and `buildVolume` /
+ * `renderScope` null is meaningful (no plate / whole source). Every adapter must call this, through the
+ * compiled component where its package test cannot (Svelte runs it in tools/svelte-compat).
+ */
+export function runModelNullPropSuite(
+  name: string,
+  api: TestApi,
+  harness: { mountComponent(props: Record<string, unknown>): Promise<ModelComponentInstance> | ModelComponentInstance }
+): void {
+  const { describe, it, expect } = api;
+  describe(`model null-prop rule — ${name}`, () => {
+    // ---- the SDK null rule on the DECLARATIVE props (components / element properties) ----
+    // null at mount = the default (the option is omitted); null after mount = keep the current value;
+    // `buildVolume` and `renderScope` are the exceptions: null is meaningful and passes through.
+    const mountNull = async (props: Record<string, unknown>): Promise<ModelComponentInstance> =>
+      harness.mountComponent(props);
+    const NULL_PROPS = modelNullProps();
+
+    it('null props at mount mean the default: no throw, source loads, lens 50, transparent, cage on', async () => {
+      const a = await mountNull({
+        source: makeTwoObjectModelSource(),
+        buildVolume: { x: 100, y: 100, z: 100 },
+        renderScope: null,
+        ...NULL_PROPS
+      });
+      await a.settle();
+      expect(a.getState().error).toBeNull();
+      expect(a.getState().ready).toBe(true);
+      expect(a.snapshot()).toMatchObject({ fov: 50, plate: true, cage: true, background: 'null', backgroundHex: null });
+      expect(a.drawn().objects).toBe(2);
+      await a.dispose();
+    });
+
+    it('null props after mount keep the current look: lens, backdrop colour and cage state', async () => {
+      const a = await mountNull({
+        source: makeTwoObjectModelSource(),
+        buildVolume: { x: 100, y: 100, z: 100 },
+        background: '#ff0000',
+        cameraFov: 32,
+        showVolumeCage: false
+      });
+      await a.settle();
+      expect(a.snapshot()).toMatchObject({ fov: 32, plate: true, cage: false, backgroundHex: 'ff0000' });
+      await a.setProps(NULL_PROPS);
+      await a.settle();
+      expect(a.getState().error).toBeNull();
+      expect(a.snapshot()).toMatchObject({ fov: 32, plate: true, cage: false, backgroundHex: 'ff0000' });
+      await a.dispose();
+    });
+
+    it('the controller itself keeps the look on null/undefined through every look setter (no adapter guard needed)', async () => {
+      const a = await mountNull({
+        source: makeTwoObjectModelSource(),
+        buildVolume: { x: 100, y: 100, z: 100 },
+        background: '#ff0000',
+        cameraFov: 32,
+        showVolumeCage: false,
+        theme: { contactShadow: { opacity: 0.5 } }
+      });
+      await a.settle();
+      const before = { fov: 32, plate: true, cage: false, shadow: true, backgroundHex: 'ff0000' };
+      expect(a.snapshot()).toMatchObject(before);
+      const controls = a.controls as unknown as Record<string, (v: unknown) => void>;
+      for (const prop of REQUIRED_MODEL_NULLABLE_PROPS) {
+        controls[MODEL_NULLABLE_PROP_SETTERS[prop]]!(null);
+        controls[MODEL_NULLABLE_PROP_SETTERS[prop]]!(undefined);
+      }
+      await a.settle();
+      expect(a.getState().error).toBeNull();
+      expect(a.snapshot()).toMatchObject(before);
+      await a.dispose();
+    });
+
+    it('null buildVolume removes the plate; null renderScope shows the whole source', async () => {
+      const a = await mountNull({
+        source: makeTwoObjectModelSource(),
+        buildVolume: { x: 100, y: 100, z: 100 },
+        renderScope: { objectIds: ['a'] }
+      });
+      await a.settle();
+      expect(a.snapshot().plate).toBe(true);
+      expect(a.drawn().objects).toBe(1);
+      await a.setProps({ buildVolume: null });
+      await a.settle();
+      expect(a.snapshot().plate).toBe(false);
+      expect(a.getState().placement).toBeNull();
+      expect(a.drawn().objects).toBe(1);
+      await a.setProps({ renderScope: null });
+      await a.settle();
+      expect(a.drawn().objects).toBe(2);
       await a.dispose();
     });
   });

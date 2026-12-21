@@ -17,6 +17,13 @@
   /** Bytes/File to parse. Changing it re-parses. */
   export let source = null;
   export let parseOptions = undefined;
+  /** #613: the plate of a multi-plate container (`.gcode.3mf`) to show, an index into `state.plates.list`. Set
+   *  with the source it is the plate that parse loads; changed afterwards it re-parses the retained source
+   *  (`controls.selectPlate`) without re-sending the file. null/unset leaves the plate to `parseOptions.plate`. */
+  export let plate = null;
+  /** #613: 'copy' keeps one private copy of a byte source so `plate` / `controls.selectPlate` can re-parse it
+   *  (a Blob (or File) source is always kept, at no cost). Read once, when the component is created. */
+  export let retainSource = undefined;
   /** Consumer-configured volume — wins over file-discovered geometry (DD-005). */
   export let buildVolume = undefined;
   export let quality = 'auto';
@@ -65,6 +72,11 @@
   export let hiddenFeatureRoles = undefined;
   /** DD-006 live progress observation; null hides the overlay. */
   export let progress = null;
+  /** DD-006 §5 (#614): opt-in stale tick. Staleness threshold in ms (finite, >= 0); the controller then runs ONE
+   *  internal interval while observations arrive. Unset/null: no timer. Construction-only. */
+  export let progressStaleAfterMs = null;
+  /** The clock the stale tick reads, on the same time base as `progress.timestampMs` (default `Date.now`). Construction-only. */
+  export let progressClock = null;
   /** Worker factory escape hatch (DD-005 slim/custom entries; D2). */
   export let createWorker = undefined;
   /** DD-014 D5: '3d' (default, Three.js — loaded on demand) or '2d' (low-resource Canvas view). */
@@ -99,7 +111,10 @@
       adjacentLayers,
       ...rendererOptions
     },
-    parseDefaults: parseOptions
+    parseDefaults: parseOptions,
+    progressStaleAfterMs,
+    progressClock,
+    retainSource
   });
 
   preview.onEvent((e) => {
@@ -155,6 +170,12 @@
       case 'machine-geometry-discovered':
         dispatch('machinegeometrydiscovered', e.machine);
         break;
+      case 'renderStats':
+        dispatch('renderstats', e.stats);
+        break;
+      case 'mapped-progress':
+        dispatch('mappedprogress', e.progress);
+        break;
       case 'error': {
         const { type: _type, ...error } = e;
         if (e.code === 'machine-geometry-mismatch') dispatch('machinegeometrymismatch', e.message);
@@ -187,10 +208,14 @@
   // The same source again is no change, as in the React, Vue and Web Component adapters; to reload the same
   // bytes, pass a new array or call `parse()`. Clearing `source` resets it.
   let lastSource = null;
+  // The plate the latest parse was asked for, so a `plate` change that the same update's new source already
+  // carried does not parse twice.
+  let platePlanned = plate ?? null;
   function parseSource(bytes) {
     if (bytes === lastSource) return;
     lastSource = bytes;
-    void preview.parse(bytes, parseOptions);
+    platePlanned = plate ?? null;
+    void preview.parse(bytes, plate == null ? parseOptions : { ...parseOptions, plate });
     const first = !sourceParsed;
     sourceParsed = true;
     if (first) return;
@@ -214,6 +239,12 @@
   }
   $: if (source !== null && source !== undefined) parseSource(source);
   else lastSource = null;
+  function selectPlateProp(p) {
+    if (p == null || p === platePlanned) return;
+    platePlanned = p;
+    void preview.controls.selectPlate(p);
+  }
+  $: selectPlateProp(plate);
   $: if (layerRange === null || layerRange === undefined) preview.controls.setLayerRange(0, Number.POSITIVE_INFINITY);
   else preview.controls.setLayerRange(layerRange[0], layerRange[1]);
   $: sendScrub(scrub ?? null);

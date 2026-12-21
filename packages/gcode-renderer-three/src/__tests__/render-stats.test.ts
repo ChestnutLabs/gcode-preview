@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { MoveKind, ToolpathIRBuilder, type ToolpathIR } from '@chestnutlabs/toolpath-core';
 import { ToolpathRenderer, UNKNOWN_GPU_INFO, probeGpuInfo, type GLRendererLike, type RendererEvent } from '../index.js';
+import { freezeRenderStats, type RenderStats } from '../render-stats.js';
 
 /** A fake WebGL context whose unmasked renderer/vendor come from `renderer`/`vendor`. */
 function fakeGl(renderer: string | null, vendor = 'Test Vendor', hasExt = true) {
@@ -143,5 +144,71 @@ describe('RenderStats snapshot + event (DD-027)', () => {
     const emitted = events.filter((e) => e.type === 'renderStats');
     expect(emitted).toHaveLength(1);
     expect((emitted[0] as { stats: unknown }).stats).toBe(stats);
+    // ...and the snapshot is frozen, so sharing that one object between callers is safe.
+    expect(Object.isFrozen(stats)).toBe(true);
+    expect(Object.isFrozen(stats!.disclosures)).toBe(true);
+    expect(Object.isFrozen(stats!.disclosureRecords)).toBe(true);
+    expect(renderer.getRenderStats()).toBe(stats);
+  });
+});
+
+describe('freezeRenderStats', () => {
+  const base = (): RenderStats => ({
+    backend: '3d-webgl',
+    webglVersion: 2,
+    capability: 'hardware',
+    gpuRenderer: null,
+    gpuVendor: null,
+    geometryMode: 'tubes',
+    sourceSegmentCount: 1,
+    renderedSegmentCount: 1,
+    decimationApplied: 1,
+    vertexCount: 4,
+    drawCalls: 1,
+    tubeBytes: 8,
+    tubeByteBudget: null,
+    buildParallelism: 'main',
+    workerCount: 0,
+    qualityMode: 'full',
+    disclosures: ['a: b'],
+    disclosureRecords: [{ code: 'a', params: { reason: 'b' } }],
+    parseMs: null,
+    geometryBuildMs: 1,
+    firstRenderMs: 2,
+    totalReadyMs: null
+  });
+
+  it('freezes the object, both arrays, each record and each params, and returns the same object', () => {
+    const s = base();
+    const out = freezeRenderStats(s);
+    expect(out).toBe(s);
+    expect(Object.isFrozen(s)).toBe(true);
+    expect(Object.isFrozen(s.disclosures)).toBe(true);
+    expect(Object.isFrozen(s.disclosureRecords)).toBe(true);
+    expect(Object.isFrozen(s.disclosureRecords[0])).toBe(true);
+    expect(Object.isFrozen(s.disclosureRecords[0].params)).toBe(true);
+  });
+
+  it('freezes EVERY record, not only the first', () => {
+    const s = base();
+    s.disclosureRecords.push({ code: 'c', params: { n: 1 } });
+    freezeRenderStats(s);
+    expect(s.disclosureRecords.map((r) => [Object.isFrozen(r), Object.isFrozen(r.params)])).toEqual([
+      [true, true],
+      [true, true]
+    ]);
+  });
+
+  it('a write throws a TypeError in strict mode and leaves the values as they were', () => {
+    const s = freezeRenderStats(base());
+    expect(() => {
+      (s as { qualityMode: string }).qualityMode = 'fast';
+    }).toThrow(TypeError);
+    expect(() => s.disclosureRecords.push({ code: 'x', params: {} })).toThrow(TypeError);
+    expect(() => {
+      (s.disclosureRecords[0].params as Record<string, unknown>).reason = 'z';
+    }).toThrow(TypeError);
+    expect(s.qualityMode).toBe('full');
+    expect(s.disclosureRecords).toEqual([{ code: 'a', params: { reason: 'b' } }]);
   });
 });

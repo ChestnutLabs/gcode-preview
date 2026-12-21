@@ -162,7 +162,12 @@ are now closed:
   has no image of its own, because the old shots showed it until this release and it is a pin, not a new feature.
 - **v0.25.0 review.** New rows for disclosure records, the inline geometry worker, pen-plotter pen state, the
   file-wide program budget, `detectPreviewKind`, `renderStill` `encode`, in-thread parsing and the error-code contract.
-  Only pen state has a picture worth adding (still open, see its row); the others are data contracts or build paths.
+  Only pen state had a picture worth adding; it is now covered (`pen-plotter-strokes`, see its row). The others are
+  data contracts or build paths.
+- **v0.26.0 review.** New rows for plate switching and labels, file filament colours and the model `setSource`
+  outcome / `autoFrameOnResize` / null props. Plate labels are text the app draws, the colour rule keeps valid colours
+  unchanged, and the rest are call results and flags, so no existing image misrepresents the product and no new shot is
+  needed. A toolpath plate picker in the Feature Lab (with a shot) is the only picture worth adding (follow-up).
 - **Reproducibility / release gate:** `docs:shots` (capability renders) and `docs:shots:app` (app-UI)
   regenerate the media; the RELEASE_REVIEW Visual disposition now explicitly covers app-UI + live-demo
   parity so a future cut can't advertise a stale UI (see the release template).
@@ -204,6 +209,7 @@ are now closed:
 | Stale-signal greying | ✅ | ✅ | — | mention | gallery | concept-progress-motion | needs comparison (fresh vs stale) |
 | File-identity mismatch detection | ✅ | ✅ | — | ❌ | — | reference/progress-* | not visually meaningful (prose + code) |
 | User-scrub-wins over telemetry | ✅ | ✅ | — | mention | gallery | reference/progress-consumer-notes | needs animation |
+| Adapter `mapped-progress` / `render-stats` events, `progressStaleAfterMs` stale tick (#614) | ✅ | — | — | ✅ | — | manual/adapters, reference/progress-consumer-notes | not visually meaningful (events and a timer option; the visible effect is the existing stale greying) |
 
 ## 4. Rendering & quality
 
@@ -249,6 +255,9 @@ are now closed:
 | Model-viewer framework adapters (`<ModelViewer>` / `/model`) | ✅ | Feature Lab + 4 showcases (Prepare) + model.html minimals + **live demos on Pages** | `app-prepare` | ✅ (table + README pairing) | homepage + gallery | adapters + 4 READMEs | covered — app-UI shot + running demos |
 | Multi-object files | ✅ | model page | — | mention | gallery | — | needs screenshot |
 | Multi-plate files + per-plate render | ✅ | Feature Lab Prepare plate selector (synthetic two-plate 3MF) | `app-prepare-plate` | ❌ | gallery | recipes | covered (single selected plate); a side-by-side comparison is still nice-to-have |
+| Toolpath plate switching and labels (`controls.selectPlate(n)`, `plate` prop, plate `number` / `displayName`, #644 #658 #663) | ✅ | ❌ (the demos list `plates.list.length`, no picker) | — | ✅ (prose + label snippet) | — | adapters | not visually meaningful: a controls call and two label strings; the picker is the app's own UI, so there is no SDK widget to show. A Feature Lab plate picker for the toolpath side would earn a shot (follow-up) |
+| File filament colours (`#rrggbb` or `undefined`, `normalizeFileColor`, #664) | ✅ | ❌ | — | ✅ | — | toolpath-core + gcode-dialects READMEs | not visually meaningful: a data rule on `metadata.filaments[].color`; the `filament` colour mode shows the same colours as before for valid input |
+| Model `setSource` outcome (`ModelLoadOutcome`, #645), `autoFrameOnResize` prop (#657), model `null` props (#638, #642) | ✅ | ❌ (Feature Lab calls `setSource` without reading the result) | — | ✅ | — | adapters | not visually meaningful: a promise result, a mount-time flag and null handling; no shot shows them |
 | Render scope / object subsets (`RenderScope`) | ✅ | Feature Lab plate selector (`{ plateId }` only) | `app-prepare-plate` | ❌ | gallery | recipes ("Show one plate of a multi-plate 3MF") | covered for `{ plateId }`; `{ objectIds }` / `{ instanceFilter }` have no demo (non-visual selectors) |
 | Instance-aware rendering ("N copies") | ✅ | ❌ | — | ❌ | — | — | needs screenshot (badge) |
 
@@ -277,7 +286,7 @@ are now closed:
 | `( … )` comments ignored on plain lines (#544) | ✅ | ❌ | — | — | — | motion-coverage | not visually meaningful: a parse correctness fix (no stray move), nothing new to show |
 | Cut moves frame the work (CNC/laser/plotter `bounds`, #575; travel-only framing, see-through plate and no contact shadow for files with no printing moves, #580/#587) | ✅ | Feature Lab (Easel CNC sample) | `app-cnc-cut-framing` | — | — | concept-dialects-containers + guide-looks-lens-plate | covered — the shot shows the camera centred on the work and the plate see-through, with Travel moves off and Cut moves on (#597). The doc-theme CNC renders (`cnc-cut-vs-rapid`, `parametric-bolt-circle`) set their own camera and use no plate; `cnc-cut-vs-rapid` re-rendered byte-identical and `parametric-bolt-circle` was regenerated (the plunge strokes at the hole ends are now cut-coloured, #597) |
 | Canned-cycle preliminary Z-up move (#569) | ✅ | ❌ | — | — | — | concept-dialects-containers | not visually meaningful: one short vertical travel segment at a hole's start, no new control or panel |
-| Pen-plotter pen state (`parseOptions.pen`: `M280` servo angle or Z height, #619) | ✅ | ❌ | — | — | — | concept-ir-capabilities | needs screenshot (pen-down strokes as cuts vs pen-up travel) + needs demo exposure |
+| Pen-plotter pen state (`parseOptions.pen`: `M280` servo angle or Z height, #619) | ✅ | ✅ (Feature Lab: "Pen plotter (Z-lift pen)" / "(servo pen)", loaded with the option set) | `pen-plotter-strokes` | — | gallery (CNC) | concept-ir-capabilities (incl. `downAtOrBelow` in mm under `G20`) | covered (media + Feature Lab samples + manual + gallery); no README mention by design (opt-in, experimental) |
 | File-wide program budget (`maxProgramIterations` shared by canned-cycle `L` repeats and O-word loops, #628) | ✅ | ❌ | — | mention | — | concept-parametric-programs | not visually meaningful: a parse bound, reported as a `canned-cycle-repeat-limit` warning |
 | Validation tiers (validated vs experimental) | ✅ | validate page | — | ✅ (prose) | gallery (CNC) | compatibility | not visually meaningful (prose/table) |
 | Parametric RS274NGC programs (params/expr/O-word/subs) | ✅ | ✅ (fixture) | `parametric-bolt-circle` | ✅ | gallery (CNC) | concept-parametric-programs | covered — demo fixture + media + README + gallery (program paired with geometry) |

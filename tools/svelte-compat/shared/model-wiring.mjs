@@ -2,7 +2,7 @@
 // controller with the literal value (defaults included), and every controller event reaches its dispatched event
 // with the literal payload. The controller is the recording stand-in from spy-model.mjs (installed with vi.mock in
 // the leg's model-wiring.test.mjs), so a mutant in the shell cannot hide behind engine behaviour.
-import { MODEL_STUB_CONTROLS, MODEL_STUB_GL } from '@chestnutlabs/gcode-model-renderer/testing';
+import { MODEL_STUB_CONTROLS, MODEL_STUB_GL, modelNullProps } from '@chestnutlabs/gcode-model-renderer/testing';
 import ModelViewer from '../../../packages/gcode-preview-svelte/src/model/ModelViewer.svelte';
 import { mountComponent } from './mount-api.mjs';
 import { created, fire, log, reset } from './spy-model.mjs';
@@ -123,6 +123,74 @@ export function registerModelWiring({ describe, it, expect, beforeEach, svelte, 
       await settle();
       expect(plain().sort()).toEqual(['setBuildVolume(null)', 'setBuildVolumeCage(true)', 'setRenderScope(null)']);
       m.unmount();
+    });
+
+    it('null at mount applies nothing and omits every construction option (the SDK null rule)', async () => {
+      const m = mountM({ ...modelNullProps(), cameraMode: null });
+      await settle();
+      expect(plain()).toEqual([]);
+      const o = created[0].options;
+      // The lens and ratio would throw RangeError on null; the other options tolerate null at construction.
+      for (const k of ['cameraFov', 'pixelRatio']) {
+        expect(o[k]).toBeUndefined();
+      }
+      m.unmount();
+    });
+
+    it('null after mount keeps the current value: no controller call for any guarded prop', async () => {
+      const m = mountM({
+        view: 'top',
+        cameraState: { position: [1, 2, 3] },
+        background: '#00ff00',
+        interactionQuality: 'off',
+        theme: { background: '#101010' },
+        cameraFov: 40,
+        pixelRatio: 1,
+        showVolumeCage: false
+      });
+      await settle();
+      log.length = 0;
+      await m.set(modelNullProps());
+      expect(log).toEqual([]);
+      m.unmount();
+    });
+
+    it('showVolumeCage back to undefined re-applies the default (cage on); null still keeps the state', async () => {
+      const m = mountM({ showVolumeCage: false });
+      await settle();
+      log.length = 0;
+      await m.set({ showVolumeCage: undefined });
+      expect(log).toEqual(['setBuildVolumeCage(true)']);
+      log.length = 0;
+      await m.set({ showVolumeCage: false });
+      expect(log).toEqual(['setBuildVolumeCage(false)']);
+      log.length = 0;
+      await m.set({ showVolumeCage: null });
+      expect(log).toEqual([]);
+      m.unmount();
+    });
+
+    it('autoFrameOnResize is a construction option only: false/true reach the controller, null/unset are undefined, a later change does nothing', async () => {
+      const off = mountM({ autoFrameOnResize: false });
+      await settle();
+      expect(created[0].options.autoFrameOnResize).toBe(false);
+      expect(plain()).toEqual(['setBuildVolumeCage(true)']);
+      log.length = 0;
+      await off.set({ autoFrameOnResize: true });
+      await off.set({ autoFrameOnResize: null });
+      expect(log).toEqual([]);
+      expect(created).toHaveLength(1);
+      off.unmount();
+      const on = mountM({ autoFrameOnResize: true });
+      await settle();
+      expect(created[1].options.autoFrameOnResize).toBe(true);
+      on.unmount();
+      for (const [i, props] of [{ autoFrameOnResize: null }, {}].entries()) {
+        const m = mountM(props);
+        await settle();
+        expect(created[2 + i].options.autoFrameOnResize).toBeUndefined();
+        m.unmount();
+      }
     });
 
     it('each runtime prop re-applies; cameraMode and the construction-only options do not', async () => {

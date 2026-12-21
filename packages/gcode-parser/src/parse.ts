@@ -39,7 +39,8 @@ import {
   type ToolpathIR,
   type ToolpathLayer,
   type Units,
-  type Warning
+  type Warning,
+  type WarningParams
 } from '@chestnutlabs/toolpath-core';
 import { BudgetExceededError, SegmentWriter } from './growable.js';
 import {
@@ -155,7 +156,9 @@ export interface CommandEvent {
  *   inclusive range puts the pen down, any other angle lifts it. `pin` limits this to one servo.
  * - `{ z: { downAtOrBelow } }`: a feed move that starts and ends at Z <= the threshold is pen-down. Only
  *   for plotters with no E and no spindle: once the file has shown an `E` word or `M3`/`M4`, the Z rule
- *   stays off, and it never applies to a move that carries `E`.
+ *   stays off, and it never applies to a move that carries `E`. `downAtOrBelow` is always in millimetres,
+ *   even for a `G20` (inch) file: it is compared with the converted Z, so for a pen that is down at 0.05 in,
+ *   pass 1.27, not 0.05.
  * Pen-down feed moves become `Cut`; the plunge, the lift and every `G0` stay `Travel`.
  */
 export type PenOptions =
@@ -211,7 +214,7 @@ function resolvePen(pen: unknown): ResolvedPen {
 
 export interface ParseOptions {
   parserVersion?: string;
-  /** Pen-plotter pen state (#579). Absent = today's behaviour exactly. See `PenOptions`. */
+  /** Pen-plotter pen state (#579). Absent = today's behaviour exactly. See {@link PenOptions}. */
   pen?: PenOptions;
   sourceId?: string;
   limits?: Partial<ParseLimits>;
@@ -509,15 +512,31 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
     extrusionDistance: 0,
     warningsByCode: {}
   };
-  const warn = (code: string, message: string, srcByte?: number, severity: 'info' | 'warn' = 'warn'): void => {
+  // `params` (WARNING_PARAM_KEYS) follow the message: the first occurrence keeps them, repeats only count.
+  const warn = (
+    code: string,
+    message: string,
+    srcByte?: number,
+    severity: 'info' | 'warn' = 'warn',
+    params?: WarningParams
+  ): void => {
     stats.warningsByCode[code] = (stats.warningsByCode[code] ?? 0) + 1;
     const existing = warnings.get(code);
     if (existing) {
       existing.count = (existing.count ?? 1) + 1;
     } else if (warnings.size < limits.maxWarnings) {
-      warnings.set(code, { code, message, severity, srcByte, count: 1 });
+      const w: Warning = { code, message, severity, srcByte, count: 1 };
+      // No `params` key at all when there are none: warnings without params stay byte-identical.
+      if (params !== undefined) w.params = params;
+      warnings.set(code, w);
     }
   };
+  // `command` is the lexer's normalized word (a letter + String(number), or a fixed text-line code such as
+  // 'm117'), never raw file text: at most ~25 characters, so it needs no length cap.
+  const warnUnsupported = (command: string, offset: number): void =>
+    warn('unsupported-command', `unsupported command '${command}' preserved as metadata`, offset, 'warn', {
+      command
+    });
 
   // Opt-in modal channels (DD-012 D3): dedupe, keep supported, warn (once) on any unknown id.
   const requestedModal: string[] = [];
@@ -1171,7 +1190,9 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
             'canned-cycle-repeat-limit',
             `L${l} exceeds the program iteration budget (limit ${programBudget.limit}, ${left === 0 ? 'none' : left} left); ` +
               `the cycle ${repeats === 1 ? 'runs once' : `repeats ${repeats} times`}.`,
-            currentSrcByte
+            currentSrcByte,
+            'warn',
+            { l, limit: programBudget.limit, left, repeats }
           );
         }
       } else {
@@ -1285,7 +1306,10 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
     currentSrcByte = offset;
 
     if (rawLine.length > limits.maxLineLength) {
-      warn('line-too-long', `line exceeds maxLineLength=${limits.maxLineLength}; skipped`, offset);
+      warn('line-too-long', `line exceeds maxLineLength=${limits.maxLineLength}; skipped`, offset, 'warn', {
+        length: rawLine.length,
+        limit: limits.maxLineLength
+      });
       return;
     }
     // A text-argument line (#592) is decided once, here, before the comment scan, units and both lexers.
@@ -1618,12 +1642,12 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
               penDownServo = ps >= pen.min && ps <= pen.max;
               penSeen = true;
             } else {
-              warn('unsupported-command', `unsupported command '${gcode}' preserved as metadata`, offset);
+              warnUnsupported(gcode, offset);
             }
             break;
           }
           default:
-            warn('unsupported-command', `unsupported command '${gcode}' preserved as metadata`, offset);
+            warnUnsupported(gcode, offset);
         }
         if (!ok) break;
       }
@@ -1776,7 +1800,9 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
       warn(
         'pen-state-conflict',
         `${penConflictSegments} segment(s) were drawn as pen strokes before ${penConflictSpindle ? 'the file engaged a spindle or laser (M3/M4)' : 'the file showed FDM codes'} (at byte ${penConflictByte}); ${penConflictSpindle ? 'this may be a router or laser job rather than a pen plotter' : 'this is probably not a pen plotter'}, so penState is inferred and those strokes do not make cutMoves known.`,
-        penConflictByte
+        penConflictByte,
+        'warn',
+        { trigger: penConflictSpindle ? 'spindle' : 'fdm' }
       );
       const w = warnings.get('pen-state-conflict');
       if (w) w.count = penConflictSegments;
@@ -1796,7 +1822,13 @@ export function createEngine(input: string | Uint8Array, opts: ParseOptions): En
     if (layersCapability === 'unavailable') {
       warn('layers-unavailable', 'No planar layer index; all segments assigned to layer 0.');
     } else if (unindexedPaths > 0) {
-      warn('layers-partially-inferred', `${unindexedPaths} path(s) not in the layer index; layer carried forward.`);
+      warn(
+        'layers-partially-inferred',
+        `${unindexedPaths} path(s) not in the layer index; layer carried forward.`,
+        undefined,
+        'warn',
+        { paths: unindexedPaths }
+      );
     }
 
     const tools: ToolInfo[] = [...toolsSeen].sort((a, b) => a - b).map((id) => ({ id }));

@@ -29,6 +29,7 @@ import type {
   PreparationStage,
   QualityMode,
   QualityPolicy,
+  RenderStats,
   Theme,
   TubeOptions
 } from '@chestnutlabs/gcode-renderer-three';
@@ -36,9 +37,11 @@ import type {
   DisclosureRecord,
   FeatureRoleValue,
   MachineGeometry,
+  MappedProgress,
   ProgressObservation
 } from '@chestnutlabs/toolpath-core';
 import type { WireParseOptions, WorkerLike } from '@chestnutlabs/gcode-parser';
+import type { ParseInput } from '@chestnutlabs/gcode-preview-core';
 import {
   useGcodePreview,
   type GcodePreviewHandle,
@@ -52,12 +55,23 @@ import { readLiveState } from './live-state.js';
 /** The perspective lens every renderer starts with, in degrees (#520: a mount value of 50 asks for nothing). */
 const DEFAULT_LENS = 50;
 
-export type GcodePreviewSource = Uint8Array | ArrayBuffer | File | null;
+export type GcodePreviewSource = ParseInput | null;
 
 export interface GcodePreviewProps {
-  /** The one prop needed in practice: bytes/File to parse. Changing it re-parses. */
+  /** The one prop needed in practice: bytes, a Blob or a File to parse. Changing it re-parses. */
   source?: GcodePreviewSource;
   parseOptions?: WireParseOptions;
+  /**
+   * #613: the plate of a multi-plate container (`.gcode.3mf`) to show, an index into `state.plates.list`. Set
+   * with the source it is the plate that parse loads; changed afterwards it re-parses the retained source
+   * (`controls.selectPlate`) without re-sending the file. null/unset leaves the plate to `parseOptions.plate`.
+   */
+  plate?: number | null;
+  /**
+   * #613: `'copy'` keeps one private copy of a byte source so `plate` / `controls.selectPlate` can re-parse it
+   * (a `Blob` or `File` source is always kept, at no cost). Read once, when the component is created.
+   */
+  retainSource?: 'copy';
   /**
    * DD-014 D5: which renderer backs the preview — `'3d'` (default, Three.js) or `'2d'` (the
    * low-resource Canvas layer view). Three.js is loaded on demand, so `'2d'` never ships it.
@@ -113,6 +127,11 @@ export interface GcodePreviewProps {
   hiddenFeatureRoles?: FeatureRoleValue[];
   /** DD-006 live progress observation; null hides the overlay. */
   progress?: ProgressObservation | null;
+  /** DD-006 §5 (#614): opt-in stale tick. Staleness threshold in ms (finite, >= 0); the controller then runs ONE
+   *  internal interval while observations arrive. Unset/null: no timer. Construction-only. */
+  progressStaleAfterMs?: number | null;
+  /** The clock the stale tick reads, on the same time base as `progress.timestampMs` (default `Date.now`). Construction-only. */
+  progressClock?: (() => number) | null;
   /** Worker factory escape hatch (DD-005 slim/custom entries; D2). */
   createWorker?: () => WorkerLike;
   /** Advanced/test renderer injectables (pass-throughs of the renderer contract). */
@@ -151,6 +170,10 @@ export interface GcodePreviewProps {
   onMachineGeometryMismatch?: (message: string) => void;
   onMachineGeometryDiscovered?: (machine: MachineGeometry) => void;
   onProgressPresentationChanged?: (e: { mode: string; reason?: string }) => void;
+  /** #614: the render diagnostics snapshot after each build: a frozen snapshot equal to what `controls.getRenderStats()` returns. */
+  onRenderStats?: (stats: RenderStats) => void;
+  /** #614: a live-progress observation or stale tick mapped onto the toolpath (DD-006): equal to what `observeProgress`/`tickProgress` return. */
+  onMappedProgress?: (progress: MappedProgress) => void;
   /**
    * What the current build leaves out, after each build: the English `text` and the same disclosure as
    * structured `records` (#611; `{ code, params }`, for writing your own sentence). Both empty when the
@@ -187,7 +210,10 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
       adjacentLayers: props.adjacentLayers,
       ...props.rendererOptions
     },
-    parseDefaults: props.parseOptions
+    parseDefaults: props.parseOptions,
+    progressStaleAfterMs: props.progressStaleAfterMs,
+    progressClock: props.progressClock,
+    retainSource: props.retainSource
   });
   useImperativeHandle(ref, () => preview, [preview]);
 
@@ -268,6 +294,12 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
         case 'machine-geometry-discovered':
           p.onMachineGeometryDiscovered?.(e.machine);
           break;
+        case 'renderStats':
+          p.onRenderStats?.(e.stats);
+          break;
+        case 'mapped-progress':
+          p.onMappedProgress?.(e.progress);
+          break;
         case 'error': {
           const { type: _type, ...error } = e;
           if (e.code === 'machine-geometry-mismatch') p.onMachineGeometryMismatch?.(e.message);
@@ -315,9 +347,14 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
   // reads the same record, so it sends nothing extra.
   const scrubSentRef = useRef<{ scrub: number | null; scrubTime: number | null }>({ scrub: null, scrubTime: null });
   const sourceParsedRef = useRef(false);
+  // The plate the latest parse was asked for, so a `plate` change that the same render's new source already
+  // carried does not parse twice.
+  const platePlannedRef = useRef<number | null>(props.plate ?? null);
   useEffect(() => {
     if (source === null || source === undefined) return;
-    void preview.parse(source, cbRef.current.parseOptions);
+    const { parseOptions, plate: planned } = cbRef.current;
+    platePlannedRef.current = planned ?? null;
+    void preview.parse(source, planned == null ? parseOptions : { ...parseOptions, plate: planned });
     // On a source change a renderer shows the new file uncut, so re-send the view props that still hold a
     // value: the controller applies them to the file that parse loads. scrubTime goes last, so it wins over
     // scrub (as at mount). The first parse needs none: the prop effects below send them at mount.
@@ -330,6 +367,12 @@ function GcodePreviewImpl(props: GcodePreviewProps, ref: ForwardedRef<GcodePrevi
     if (p.scrub !== null && p.scrub !== undefined) preview.controls.setScrubPosition(p.scrub);
     if (p.scrubTime !== null && p.scrubTime !== undefined) preview.controls.setScrubTime(p.scrubTime);
   }, [source]);
+  const plateProp = props.plate;
+  useEffect(() => {
+    if (plateProp == null || plateProp === platePlannedRef.current) return;
+    platePlannedRef.current = plateProp;
+    void preview.controls.selectPlate(plateProp);
+  }, [plateProp]);
   useEffect(() => {
     if (layerRange === null || layerRange === undefined) preview.controls.setLayerRange(0, Number.POSITIVE_INFINITY);
     else preview.controls.setLayerRange(layerRange[0], layerRange[1]);

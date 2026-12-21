@@ -16,6 +16,7 @@ import {
   type CaptureOptions,
   type GcodePreviewControls,
   type GcodePreviewState,
+  type ParseInput,
   type ParseOutcome,
   type PreviewController,
   type PreviewEvent,
@@ -50,7 +51,7 @@ import {
   pickEnum
 } from './enums.js';
 
-export type GcodePreviewSource = Uint8Array | ArrayBuffer | File | null;
+export type GcodePreviewSource = ParseInput | null;
 
 /** Advanced/test renderer injectables (pass-throughs of the controller's renderer contract). */
 export type ElementRendererOptions = Omit<
@@ -92,7 +93,8 @@ const OBSERVED = [
   'scrub',
   'scrub-time',
   'layer-range',
-  'hidden-feature-roles'
+  'hidden-feature-roles',
+  'plate'
 ] as const;
 
 /** The default tag name (DD-009 §4.5). */
@@ -127,10 +129,49 @@ export class GcodePreviewElement extends HTMLElement {
   private lastScrubTime: number | null = null;
   private _progress: ProgressObservation | null = null;
   private _createWorker: (() => WorkerLike) | undefined;
+  private _progressStaleAfterMs: number | null = null;
+  private _progressClock: (() => number) | null = null;
   private _rendererOptions: ElementRendererOptions | undefined;
   private _cameraState: CameraState | null = null;
   /** Which roles the `hidden-feature-roles` attribute last hid, for prev→next diffing (DD-031 G3). */
   private prevHiddenRoles: number[] = [];
+  /** The plate the latest parse was asked for, so a `plate` change a new source already carried parses once. */
+  private platePlanned: number | null = null;
+
+  /** The parse options for the current `plate` attribute: `_parseOptions`, plus `plate` when one is set. */
+  private parseOptionsWithPlate(): WireParseOptions | undefined {
+    const plate = this.plate;
+    this.platePlanned = plate;
+    return plate === null ? this._parseOptions : { ...this._parseOptions, plate };
+  }
+
+  /**
+   * #613: the plate of a multi-plate container (`.gcode.3mf`) to show, an index into `state.plates.list`
+   * (attribute `plate="1"`). Set with the source it is the plate that parse loads; changed afterwards it
+   * re-parses the retained source (`controls.selectPlate`) without re-sending the file. Anything but a whole
+   * number >= 0 (bad markup) reads as null and is ignored. Setting the property to anything but a whole number
+   * >= 0 or `null` throws `RangeError` (as `selectPlate` does) and leaves the attribute unchanged; `null` removes it.
+   */
+  get plate(): number | null {
+    const a = this.getAttribute('plate');
+    return a !== null && /^\d+$/.test(a) ? Number(a) : null;
+  }
+  set plate(v: number | null) {
+    if (v !== null && (!Number.isInteger(v) || (v as number) < 0)) {
+      throw new RangeError(`plate must be a whole number >= 0 or null (got ${String(v)})`);
+    }
+    this.reflect('plate', v);
+  }
+  /**
+   * #613: `retain-source="copy"` keeps one private copy of a byte source so `plate` / `controls.selectPlate`
+   * can re-parse it (a `File` source is always kept, at no cost). Read when the element connects.
+   */
+  get retainSource(): 'copy' | undefined {
+    return this.getAttribute('retain-source') === 'copy' ? 'copy' : undefined;
+  }
+  set retainSource(v: 'copy' | undefined) {
+    this.reflect('retain-source', v ?? null);
+  }
 
   // ---- rich-option property accessors ----
   get source(): GcodePreviewSource {
@@ -143,7 +184,7 @@ export class GcodePreviewElement extends HTMLElement {
     this._source = v;
     if (this.controller === null || v === null) return;
     const c = this.controller;
-    void c.parse(v, this._parseOptions);
+    void c.parse(v, this.parseOptionsWithPlate());
     // A renderer shows a new file uncut, so re-send the view attributes that still hold a value: the
     // controller applies them to the file this parse loads. scrub-time goes last, so it wins (as at connect).
     const r = this.layerRange;
@@ -198,6 +239,23 @@ export class GcodePreviewElement extends HTMLElement {
   }
   set createWorker(v: (() => WorkerLike) | undefined) {
     this._createWorker = v; // construction-only (a worker factory can't change mid-lifecycle)
+  }
+  /**
+   * Opt-in stale tick for `progress` (DD-006 §5, #614): the staleness threshold in ms. Property-only and
+   * construction-only (read at connect); `null`/unset = no timer. Invalid values throw `RangeError` at connect.
+   */
+  get progressStaleAfterMs(): number | null {
+    return this._progressStaleAfterMs;
+  }
+  set progressStaleAfterMs(v: number | null) {
+    this._progressStaleAfterMs = v;
+  }
+  /** The clock the stale tick reads, on the same time base as `progress.timestampMs` (default `Date.now`). Construction-only. */
+  get progressClock(): (() => number) | null {
+    return this._progressClock;
+  }
+  set progressClock(v: (() => number) | null) {
+    this._progressClock = v;
   }
   get rendererOptions(): ElementRendererOptions | undefined {
     return this._rendererOptions;
@@ -402,7 +460,7 @@ export class GcodePreviewElement extends HTMLElement {
   get raw(): PreviewController['raw'] {
     return this.requireController().raw;
   }
-  parse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome> {
+  parse(input: ParseInput, opts?: WireParseOptions): Promise<ParseOutcome> {
     return this.requireController().parse(input, opts);
   }
   /** Capture the current view as an image `Blob` (DD-030 D1). Delegates to `controls.capture`. */
@@ -465,7 +523,10 @@ export class GcodePreviewElement extends HTMLElement {
         adjacentLayers: markupAdjacentLayers(this.getAttribute('adjacent-layers')),
         ...this._rendererOptions
       },
-      parseDefaults: this._parseOptions
+      parseDefaults: this._parseOptions,
+      progressStaleAfterMs: this._progressStaleAfterMs,
+      progressClock: this._progressClock,
+      retainSource: this.retainSource
     });
     this.controller.onEvent((e) => this.reemit(e));
     this.controller.bindCanvas(canvas);
@@ -481,7 +542,7 @@ export class GcodePreviewElement extends HTMLElement {
     }
     if (isMachine) this.controller.controls.setBuildVolume(this._buildVolume as MachineGeometry);
     this.applyRuntimeState();
-    if (this._source !== null) void this.controller.parse(this._source, this._parseOptions);
+    if (this._source !== null) void this.controller.parse(this._source, this.parseOptionsWithPlate());
   }
 
   disconnectedCallback(): void {
@@ -579,6 +640,13 @@ export class GcodePreviewElement extends HTMLElement {
       case 'hidden-feature-roles':
         this.applyHiddenRoles(parseRoleList(value));
         break;
+      case 'plate': {
+        const plate = this.plate;
+        if (plate === null || plate === this.platePlanned) break;
+        this.platePlanned = plate;
+        void c.selectPlate(plate);
+        break;
+      }
       default:
         break;
     }
@@ -739,6 +807,13 @@ export class GcodePreviewElement extends HTMLElement {
         break;
       case 'machine-geometry-discovered':
         emit('machine-geometry-discovered', { machine: e.machine });
+        break;
+      case 'renderStats':
+        // #614: the renderer's frozen snapshot, passed on as it is (no identity promise to the listener).
+        emit('render-stats', { stats: e.stats });
+        break;
+      case 'mapped-progress':
+        emit('mapped-progress', { progress: e.progress });
         break;
       case 'error': {
         const { type: _type, ...error } = e;

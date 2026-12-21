@@ -25,6 +25,7 @@ import type {
   CameraView,
   CaptureOptions,
   ColorMode,
+  GeometryWorkerLike,
   GLRendererLike,
   PixelRatioOption,
   ProgressPresentationMode,
@@ -66,6 +67,7 @@ import {
   type FeatureRoleValue,
   type MachineGeometry,
   type MappedProgress,
+  type PlateSummary,
   type ProgressMapper,
   type ProgressObservation,
   type ToolpathIR,
@@ -100,6 +102,16 @@ export type PreviewEvent =
   | { type: 'parse-cancelled' }
   | ({ type: 'parse-error' } & PreviewError)
   | {
+      /**
+       * A live-progress observation (or a stale tick) was mapped onto the toolpath (DD-006): the very
+       * {@link MappedProgress} that `observeProgress()` / `tickProgress()` return, fired from both, and from the
+       * opt-in internal stale tick ({@link PreviewControllerOptions.progressStaleAfterMs}). Not fired by
+       * `clearProgress()`; the overlay's hidden state arrives as `progress-presentation-changed`.
+       */
+      type: 'mapped-progress';
+      progress: MappedProgress;
+    }
+  | {
       /** File-discovered geometry NOT auto-applied because the consumer configured a
        *  volume (DD-005 consumer-wins precedence) — the host decides. */
       type: 'machine-geometry-discovered';
@@ -109,6 +121,13 @@ export type PreviewEvent =
 export interface PreviewControllerOptions {
   /** Custom worker factory (DD-005 slim/custom entries). Default: the batteries worker. */
   createWorker?: SessionOptions['worker'];
+  /**
+   * What `controls.selectPlate(n)` re-parses (#613). A `Blob` (or `File`) source is always kept (a handle, no copy). Bytes
+   * (`Uint8Array` / `ArrayBuffer`) are handed to the worker and detached, so they are kept only on request:
+   * `'copy'` keeps one private copy of each byte source (it holds the file's size in memory until the next
+   * parse). Unset, `selectPlate` on a byte source resolves `E_NO_RETAINED_SOURCE`.
+   */
+  retainSource?: 'copy';
   renderer?: {
     /**
      * Renderer implementation (DD-014 D5): `'3d'` (default) is the Three.js renderer; `'2d'` is the
@@ -168,6 +187,14 @@ export interface PreviewControllerOptions {
     geometryConcurrency?: 'auto' | 'off' | number;
     /** Max in-flight tube-geometry bytes for the parallel build (DD-028 memory backpressure). 3D only. */
     geometryMemoryBudgetBytes?: number;
+    /**
+     * Geometry-worker factory for the parallel tube build (DD-028). Unset (`null` / `undefined`) keeps the
+     * default: the batteries-included browser Web Worker when `Worker` exists, none otherwise. Pass
+     * `createInlineGeometryWorker` (from `@chestnutlabs/gcode-renderer-three/inline-worker`) on bundlers that can't resolve
+     * the default worker URL (esbuild, Rollup). `geometryConcurrency: 'off'` still wins: no worker is made.
+     * Anything other than a function or unset throws `TypeError` from {@link createPreviewController}. 3D only.
+     */
+    createGeometryWorker?: (() => GeometryWorkerLike) | null;
     /** Advanced/test injectables — pass-throughs of the renderer's own contract (3D only). */
     createRenderer?: (canvas: RenderTargetCanvas) => GLRendererLike;
     scheduleFrame?: (cb: () => void) => void;
@@ -175,9 +202,51 @@ export interface PreviewControllerOptions {
   };
   /** Applied to every parse unless overridden per-call. */
   parseDefaults?: WireParseOptions;
+  /**
+   * Opt-in stale tick for live progress (DD-006 §5). Unset (or `null`): no timer exists and staleness is only
+   * recomputed when you call `tickProgress(now)`. A finite number >= 0 (ms): the mapper's `staleAfterMs`
+   * (default 10 000), and the controller runs ONE internal interval that calls the mapper's `tick` while
+   * observations are arriving, fires a `mapped-progress` event for each tick, and stops once the position is
+   * stale (the next observation restarts it). The interval is cleared by `clearProgress()`, a new `parse()`
+   * and `dispose()`. Anything else throws `RangeError` from {@link createPreviewController}.
+   */
+  progressStaleAfterMs?: number | null;
+  /**
+   * The clock the internal stale tick reads (ms), on the SAME time base as your observations' `timestampMs`.
+   * Default `Date.now`. Pass `() => performance.now()` if you stamp observations that way. On the first
+   * observation after the tick would start, a clock that disagrees with the observation (it reads more than
+   * 5 s behind it, or more than a day ahead) keeps the tick off and records a `progress-clock-mismatch`
+   * disclosure in `state.disclosures`, rather than reporting everything stale (or never stale). `null` is the
+   * default. Anything but a function throws `RangeError`.
+   */
+  progressClock?: (() => number) | null;
+}
+
+/** An observation may lead the tick clock by this much (ms) before the clocks are judged to differ. */
+const PROGRESS_CLOCK_SKEW_MS = 5000;
+/** An observation older than this (ms) on the tick clock is judged to be on another time base. */
+const PROGRESS_CLOCK_MAX_AGE_MS = 86_400_000;
+
+/** The progress options the controller takes itself, checked up front like the renderer ones. `null` is unset. */
+function checkProgressOptions(o: PreviewControllerOptions): void {
+  const stale = o.progressStaleAfterMs;
+  // `Number.isFinite` is false for a string or an object, so no separate typeof check is needed.
+  if (stale != null && !(Number.isFinite(stale) && stale >= 0)) {
+    throw new RangeError(`progressStaleAfterMs must be a finite number >= 0 (got ${String(stale)})`);
+  }
+  const clock = o.progressClock;
+  if (clock != null && typeof clock !== 'function') {
+    throw new RangeError(`progressClock must be a function returning milliseconds (got ${String(clock)})`);
+  }
 }
 
 /** `parse()` never rejects from prop/event-driven flows (DD-007 §6): inspect the outcome. */
+/**
+ * What `parse()` (and a component's `source`) accepts: bytes, which the worker takes over and detaches, or a
+ * `Blob` (a `File` is one), which is a handle that stays usable and that `selectPlate` keeps.
+ */
+export type ParseInput = Uint8Array | ArrayBuffer | Blob;
+
 export type ParseOutcome =
   | { ok: true; result: ParseResult }
   | { ok: false; cancelled: true }
@@ -230,6 +299,12 @@ export interface GcodePreviewState {
     warnings: number;
   } | null;
   metadata: DialectMetadata | undefined;
+  /**
+   * The plates of the loaded multi-plate container (`.gcode.3mf`): `list` is every plate found and `parsed` the
+   * index into it that this preview shows (the `plate` parse option, `selectPlate(n)`'s `n`). `null` before a
+   * parse and for a file without plates. Same data as `metadata.plates`, for a plate picker.
+   */
+  plates: { list: readonly PlateSummary[]; parsed: number } | null;
   activeQuality: QualityMode | null;
   presentation: ProgressPresentationMode;
   layerCount: number;
@@ -303,6 +378,16 @@ export const ALL_COLOR_MODES: readonly ColorModeName[] = [
  * next file starts with the whole toolpath visible, as before.
  */
 export interface GcodePreviewControls {
+  /**
+   * Show another plate of the loaded multi-plate container (`.gcode.3mf`) without re-sending the file (#613):
+   * re-parses the retained source with the last parse options and `plate: n` (an index into
+   * `state.plates.list`). It goes through the same last-wins path as `parse()`, so a newer call supersedes
+   * it (`{ ok: false, cancelled: true }`), and it costs one plate parse. A `Blob` (or `File`) source is kept
+   * automatically; a byte source only with the controller option `retainSource: 'copy'`. With nothing kept
+   * it resolves `{ ok: false, error: { code: 'E_NO_RETAINED_SOURCE' } }` and changes nothing. Throws
+   * `RangeError` at once for anything but a whole number >= 0.
+   */
+  selectPlate(plate: number): Promise<ParseOutcome>;
   /**
    * Clip to an inclusive layer range. Throws `RangeError` for a non-number or NaN end (±Infinity is an
    * open end). A call made before a file is shown applies to the file being loaded (see above).
@@ -421,7 +506,7 @@ export interface PreviewController {
    * `parse-cancelled` (even if it failed or finished first) and resolves `{ ok: false, cancelled: true }`;
    * a superseded call that never started (it was waiting on the running parse) emits no event.
    */
-  parse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome>;
+  parse(input: ParseInput, opts?: WireParseOptions): Promise<ParseOutcome>;
   cancel(): void;
   /** DD-006: map one observation and drive the overlay. Null before a successful parse. */
   observeProgress(obs: ProgressObservation): MappedProgress | null;
@@ -452,6 +537,7 @@ const INITIAL_STATE: GcodePreviewState = {
   parseProgress: null,
   summary: null,
   metadata: undefined,
+  plates: null,
   activeQuality: null,
   presentation: 'hidden',
   layerCount: 0,
@@ -467,13 +553,13 @@ const INITIAL_STATE: GcodePreviewState = {
 };
 
 /**
- * The input's size for `parse-started`: a File's `size`, else `byteLength`; 0 when there is none or reading it
+ * The input's size for `parse-started`: a Blob's (File's) `size`, else `byteLength`; 0 when there is none or reading it
  * throws (a null input, a hostile getter). Never throws, so it can run before the parse's try.
  */
 function inputSize(input: unknown): number {
   try {
     const n =
-      typeof File !== 'undefined' && input instanceof File
+      typeof Blob !== 'undefined' && input instanceof Blob
         ? input.size
         : (input as { byteLength?: unknown }).byteLength;
     return typeof n === 'number' ? n : 0;
@@ -533,6 +619,11 @@ function checkRendererOptions(r: PreviewControllerOptions['renderer']): void {
   if (r.pixelRatio != null) checkPixelRatio(r.pixelRatio);
   if (r.frameContent != null) checkFrameContent(r.frameContent);
   if (r.interactionQuality != null) checkInteractionQuality(r.interactionQuality);
+  if (r.createGeometryWorker != null && typeof r.createGeometryWorker !== 'function') {
+    throw new TypeError(
+      `renderer.createGeometryWorker must be a function or unset (got ${typeof r.createGeometryWorker})`
+    );
+  }
   // Unconditional: null / undefined are the default theme (checkTheme reads `theme ?? {}`).
   checkTheme(r.theme);
 }
@@ -543,6 +634,13 @@ function checkRendererOptions(r: PreviewControllerOptions['renderer']): void {
  */
 function isDiscoveredVolume(def: BuildVolumeDef | MachineGeometry): def is MachineGeometry {
   return typeof def === 'object' && 'bed' in def;
+}
+
+/** A plate index: a whole number >= 0. The one rule behind `selectPlate(n)` and the `plate` parse option (#613). */
+function assertPlateIndex(plate: unknown, what: string): asserts plate is number {
+  if (!Number.isInteger(plate) || (plate as number) < 0) {
+    throw new RangeError(`${what} must be a whole number >= 0 (got ${String(plate)})`);
+  }
 }
 
 /**
@@ -580,6 +678,14 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
   let timeAxis: ToolpathTime | null = null;
   let lastMachine: MachineGeometry | undefined;
   let mapper: ProgressMapper | null = null;
+  checkProgressOptions(options);
+  const progressStaleAfterMs: number | undefined = options.progressStaleAfterMs ?? undefined;
+  const progressClock: () => number = options.progressClock ?? Date.now;
+  // The one internal stale-tick interval (opt-in; null when off, stopped or never started).
+  let progressTimer: ReturnType<typeof setInterval> | null = null;
+  let progressEpoch = 0;
+  // Set while the tick clock disagrees with the observations' timestamps (see progressClock): kept in state.
+  let clockMismatch: { record: DisclosureRecord; sentence: string } | null = null;
   // The consumer's requested colour mode, kept so a `filament` request (colour by the file's own filament
   // colours) can be resolved against the parse metadata as each file loads (DD-024 flash fix).
   // Validated up front (a bad `range` / `only` throws a RangeError here), so no renderer ever gets it.
@@ -647,9 +753,11 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
         disclosures.push({ code: 'decimated', params: { every: e.decimationApplied, segments: e.segments } });
       }
       if (skipped > 0) disclosures.push({ code: 'non-finite-skipped', params: { count: skipped } });
+      if (clockMismatch !== null) disclosures.push(clockMismatch.record);
+      const buildSentence = decimated !== '' && nonFinite !== '' ? `${decimated} ${nonFinite}` : decimated + nonFinite;
       mutate({
         activeQuality: e.quality,
-        disclosure: decimated !== '' && nonFinite !== '' ? `${decimated} ${nonFinite}` : decimated + nonFinite,
+        disclosure: clockMismatch === null ? buildSentence : joinSentences(buildSentence, clockMismatch.sentence),
         disclosures
       });
     } else if (e.type === 'qualityFallback') {
@@ -660,6 +768,66 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
       mutate({ error: { code: e.code, message: e.message } });
     }
     emit(e);
+  }
+
+  const joinSentences = (a: string, b: string): string => (a === '' ? b : `${a} ${b}`);
+
+  function stopProgressTick(): void {
+    if (progressTimer !== null) {
+      clearInterval(progressTimer);
+      progressTimer = null;
+    }
+  }
+
+  /** Remove the clock-mismatch disclosure from state (the tick stopped, restarted fine, or the file changed). */
+  function dropClockMismatch(): void {
+    if (clockMismatch === null) return;
+    const dropped = clockMismatch;
+    clockMismatch = null;
+    mutate({
+      disclosures: snapshot.disclosures.filter((r) => r !== dropped.record),
+      disclosure:
+        snapshot.disclosure === dropped.sentence ? '' : snapshot.disclosure.replace(` ${dropped.sentence}`, '')
+    });
+  }
+
+  /** Hand a mapped position to the overlay and to listeners (observe, tick and the internal tick all end here). */
+  function publishProgress(mapped: MappedProgress): void {
+    renderer?.setProgress(mapped);
+    emit({ type: 'mapped-progress', progress: mapped });
+  }
+
+  /**
+   * After an observation: start the internal stale tick (once) when it is opted into. The clock is checked
+   * against this observation first; a mismatch keeps the tick off and records a disclosure instead.
+   */
+  function startProgressTick(obs: ProgressObservation, owner: ProgressMapper): void {
+    // (observeProgress returns before this when a listener disposed the controller.)
+    if (progressStaleAfterMs === undefined || progressTimer !== null) return;
+    const skew = progressClock() - obs.timestampMs;
+    if (!(skew >= -PROGRESS_CLOCK_SKEW_MS && skew <= PROGRESS_CLOCK_MAX_AGE_MS)) {
+      if (clockMismatch === null) {
+        const off = Number.isFinite(skew) ? Math.round(skew) : 'unknown';
+        const sentence =
+          `Progress timestamps are not on the progressClock time base (clock minus timestamp: ${off} ms); ` +
+          'the automatic stale tick is off.';
+        clockMismatch = { record: { code: 'progress-clock-mismatch', params: { skewMs: off } }, sentence };
+        mutate({
+          disclosures: [...snapshot.disclosures, clockMismatch.record],
+          disclosure: joinSentences(snapshot.disclosure, sentence)
+        });
+      }
+      return;
+    }
+    dropClockMismatch();
+    const period = Math.min(1000, Math.max(250, progressStaleAfterMs / 4));
+    // Bound to the mapper it started on. Every place that replaces or drops the mapper (parse() before it
+    // swaps, dispose()) stops the tick first, so the timer never outlives `owner` and needs no identity check.
+    progressTimer = setInterval(() => {
+      const mapped = owner.tick(progressClock());
+      publishProgress(mapped);
+      if (mapped.stale && owner.tick(progressClock()).stale) stopProgressTick();
+    }, period);
   }
 
   function disposeRenderer(): void {
@@ -783,8 +951,10 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
           ...(typeof navigator !== 'undefined' && Number.isFinite(navigator.hardwareConcurrency)
             ? { coreBudget: navigator.hardwareConcurrency }
             : {}),
-          ...(typeof Worker !== 'undefined' && r.geometryConcurrency !== 'off'
-            ? { createGeometryWorker: mod.createBrowserGeometryWorker }
+          // A consumer factory (e.g. createInlineGeometryWorker, #634) wins over the browser default; an
+          // unset (`null`) one falls back to it. 'off' makes no worker either way.
+          ...(r.geometryConcurrency !== 'off' && (r.createGeometryWorker != null || typeof Worker !== 'undefined')
+            ? { createGeometryWorker: r.createGeometryWorker ?? mod.createBrowserGeometryWorker }
             : {})
         });
         applyRendererReady(canvas, r3d);
@@ -816,7 +986,46 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     renderer?.appendPartial(slice);
   });
 
-  async function parse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome> {
+  // #613: what selectPlate re-parses. A File or Blob is a handle (free to keep); bytes are kept only as an opt-in private
+  // copy (`retainSource: 'copy'`), because the worker takes the caller's buffer. The last parse options always.
+  let retained: Blob | Uint8Array | null = null;
+  let lastParseOpts: WireParseOptions | undefined;
+
+  function parse(input: ParseInput, opts?: WireParseOptions): Promise<ParseOutcome> {
+    if (!disposed) {
+      lastParseOpts = opts;
+      if (typeof Blob !== 'undefined' && input instanceof Blob) retained = input;
+      else if (options.retainSource === 'copy' && (input instanceof Uint8Array || input instanceof ArrayBuffer)) {
+        // An already-used (detached) buffer cannot be copied: keep nothing and let runParse report E_POST_FAILED.
+        try {
+          retained = toBytes(input).slice();
+        } catch {
+          retained = null;
+        }
+      } else retained = null;
+    }
+    return runParse(input, opts);
+  }
+
+  function selectPlate(plate: number): Promise<ParseOutcome> {
+    assertPlateIndex(plate, 'the plate passed to selectPlate');
+    if (disposed) return runParse(new Uint8Array(0));
+    const source = retained;
+    if (source === null) {
+      return Promise.resolve({
+        ok: false,
+        error: previewError(
+          'E_NO_RETAINED_SOURCE',
+          "selectPlate has no source to re-parse: pass a File or Blob, or create the preview with retainSource: 'copy' for bytes"
+        )
+      });
+    }
+    lastParseOpts = { ...lastParseOpts, plate };
+    // The worker takes (detaches) the buffer it is given, so a byte source goes in as a fresh copy.
+    return runParse(source instanceof Uint8Array ? source.slice() : source, lastParseOpts);
+  }
+
+  async function runParse(input: ParseInput, opts?: WireParseOptions): Promise<ParseOutcome> {
     if (disposed) return { ok: false, error: { code: 'E_DISPOSED', message: 'preview disposed' } };
     const gen = ++parseGen;
     // Set before the wait below: a parse started while another is still settling (a parse-complete handler
@@ -831,6 +1040,8 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
       if (gen !== parseGen || disposed) return { ok: false, cancelled: true };
     }
     mutate({ parsing: true, parseProgress: null, error: null });
+    stopProgressTick();
+    dropClockMismatch();
     const bytes = inputSize(input);
     emit({ type: 'parse-started', bytes });
     // Everything after parse-started runs inside the try: a synchronous throw (a null input, a hostile
@@ -838,10 +1049,39 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     let run: Promise<ParseResult> | null = null;
     try {
       if (typeof input !== 'object' || input === null) {
-        throw new TypeError(`parse input must be a Uint8Array, ArrayBuffer or File (got ${String(input)})`);
+        throw new TypeError(`parse input must be a Uint8Array, ArrayBuffer or Blob (got ${String(input)})`);
       }
       const wire = { ...options.parseDefaults, ...opts };
-      run = session.parse(input instanceof ArrayBuffer ? toBytes(input) : input, wire);
+      // A bad `plate` ends like a bad input does (parse-error, `{ ok: false }`), never a throw: the adapters
+      // call this from watchers and effects, where a throw would be uncaught. null/unset = no plate asked for.
+      if (wire.plate != null) {
+        try {
+          assertPlateIndex(wire.plate, 'the plate parse option');
+        } catch (cause) {
+          throw new ParseSessionError(
+            'E_PARSE_OPTION',
+            cause instanceof Error ? cause.message : String(cause),
+            undefined,
+            { cause }
+          );
+        }
+      }
+      let toSend: Uint8Array | Blob;
+      if (!(input instanceof ArrayBuffer)) toSend = input;
+      else {
+        // An already-used (detached) buffer cannot be viewed: report it as the post failure it is, as for a Uint8Array.
+        try {
+          toSend = toBytes(input);
+        } catch (cause) {
+          throw new ParseSessionError(
+            'E_POST_FAILED',
+            `could not send the parse to the worker: ${cause instanceof Error ? cause.message : String(cause)}`,
+            undefined,
+            { cause }
+          );
+        }
+      }
+      run = session.parse(toSend, wire);
       activeParse = run;
       const result = await run;
       // #529: a newer parse() was issued while this one ran (its cancel can lose the race to completion).
@@ -850,7 +1090,16 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
       lastIR = result.ir;
       lastMetadata = result.metadata;
       lastMachine = result.metadata?.machine;
-      mapper = createProgressMapper(result.ir, { fileSizeBytes: bytes });
+      // An observation that arrived during this parse started a tick bound to the OLD mapper. Stop it before
+      // the swap: left running it would keep ticking the old mapper, and the first observation on the new
+      // mapper would find a timer and not start one.
+      stopProgressTick();
+      mapper = createProgressMapper(
+        result.ir,
+        progressStaleAfterMs === undefined
+          ? { fileSizeBytes: bytes }
+          : { fileSizeBytes: bytes, staleAfterMs: progressStaleAfterMs }
+      );
       // Time axis (#181): prefer the slicer's own estimate (#183) for the total; the kinematic axis
       // always backs time-scrub. `hasUnknownFeedrate` means the kinematic total is a lower bound.
       timeAxis = computeToolpathTime(result.ir);
@@ -894,6 +1143,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
           warnings: result.ir.header.warnings.length
         },
         metadata: result.metadata,
+        plates: result.metadata?.plates ?? null,
         presentation: 'hidden',
         totalTimeMs,
         timeEstimateSource,
@@ -957,6 +1207,7 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
   }
 
   const controls: GcodePreviewControls = {
+    selectPlate,
     // Controls queue when the (async) renderer isn't ready yet, then replay in order on bind.
     setLayerRange: (a, b) => {
       checkPosition('setLayerRange startLayer', a);
@@ -1076,12 +1327,14 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     if (disposed) return;
     disposed = true;
     session.cancel();
+    stopProgressTick();
     offProgress();
     offPartial();
     session.dispose();
     // No queue clear: once disposed, nothing replays it (bindCanvas and an in-flight 3D load both return).
     disposeRenderer();
     lastIR = null;
+    retained = null;
     timeAxis = null;
     mapper = null;
     listeners.clear();
@@ -1094,17 +1347,28 @@ export function createPreviewController(options: PreviewControllerOptions = {}):
     cancel: () => session.cancel(),
     observeProgress: (obs) => {
       if (mapper === null) return null;
+      const epoch = progressEpoch;
       const mapped = mapper.observe(obs);
-      renderer?.setProgress(mapped);
+      publishProgress(mapped);
+      // A listener can dispose() synchronously (a Web Component calling el.remove()); dispose() cleared the
+      // mapper and stopped the tick, so starting one now would leave an orphan timer.
+      if (disposed || epoch !== progressEpoch) return mapped;
+      // A running tick has no clock to check a stamp-less observation against, and the mapper stops going
+      // stale without a timestamp: end the tick (a later valid observation restarts it).
+      if (!Number.isFinite(obs.timestampMs)) stopProgressTick();
+      startProgressTick(obs, mapper);
       return mapped;
     },
     tickProgress: (nowMs) => {
       if (mapper === null) return null;
       const mapped = mapper.tick(nowMs);
-      renderer?.setProgress(mapped);
+      publishProgress(mapped);
       return mapped;
     },
     clearProgress: () => {
+      stopProgressTick();
+      progressEpoch++;
+      dropClockMismatch();
       mapper?.reset();
       renderer?.setProgress(null);
       mutate({ presentation: 'hidden' });

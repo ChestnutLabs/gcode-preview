@@ -29,6 +29,7 @@ runModelBehavioralSuite(
       el.createRenderer = MODEL_STUB_GL;
       el.createControls = MODEL_STUB_CONTROLS;
       if (opts?.pixelRatio !== undefined) el.pixelRatio = opts.pixelRatio;
+      if (opts?.autoFrameOnResize !== undefined) el.autoFrameOnResize = opts.autoFrameOnResize; // null keeps the default
       document.body.appendChild(el); // connectedCallback creates the controller + binds synchronously
 
       const instance: ModelAdapterInstance = {
@@ -36,7 +37,8 @@ runModelBehavioralSuite(
         getState: () => el.state,
         onEvent: (cb) => el.onEvent(cb),
         dispose: () => el.remove(),
-        settle
+        settle,
+        resize: (w, h) => el.raw.viewer()!.resize(w, h)
       };
       return instance;
     }

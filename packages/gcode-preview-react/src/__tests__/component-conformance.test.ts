@@ -33,11 +33,14 @@ runComponentConformanceSuite(
       let root: Root | null = null;
       let source: Uint8Array | null = null;
       let parseOptions: ParseOptions;
+      let plate: number | undefined = opts.plate;
       const el = () =>
         createElement(GcodePreview, {
           ref,
           source,
           parseOptions,
+          plate,
+          retainSource: opts.retainSource,
           renderer: opts.renderer,
           quality: 'lines',
           cameraFov: opts.cameraFov,
@@ -45,6 +48,8 @@ runComponentConformanceSuite(
           scrub: opts.scrub,
           scrubTime: opts.scrubTime,
           layerRange: opts.layerRange,
+          progressStaleAfterMs: opts.progressStaleAfterMs,
+          progressClock: opts.progressClock,
           createWorker: () => new SuiteStubWorker(undefined, opts.ir),
           rendererOptions: {
             createRenderer: opts.createGL ?? (() => makeSuiteStubGL(canvas)),
@@ -59,7 +64,9 @@ runComponentConformanceSuite(
           },
           onRendererUnsupported: (e) => cb.onRendererUnsupported?.(e.feature, e.message),
           onError: (e) => cb.onError?.(e),
-          onParseError: (e) => cb.onParseError?.(e)
+          onParseError: (e) => cb.onParseError?.(e),
+          onRenderStats: (s) => cb.onRenderStats?.(s),
+          onMappedProgress: (p) => cb.onMappedProgress?.(p)
         });
       await act(async () => {
         root = createRoot(host);
@@ -88,8 +95,14 @@ runComponentConformanceSuite(
           parseOptions = o;
           await act(async () => root?.render(el()));
         },
+        setPlate: async (n) => {
+          plate = n;
+          await act(async () => root?.render(el()));
+        },
         firstChunkDrawCount: () => ref.current!.raw.renderer()!.chunkMeshes[0].geometry.drawRange.count,
         controls: () => ref.current!.controls,
+        observeProgress: (obs) => ref.current!.observeProgress(obs),
+        tickProgress: (nowMs) => ref.current!.tickProgress(nowMs),
         settle,
         unmount: async () => {
           await act(async () => root?.unmount());

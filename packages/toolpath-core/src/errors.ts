@@ -119,6 +119,8 @@ export const ERROR_CODE_CATEGORY = Object.freeze({
   E_MODEL_OPTION: 'fault',
   E_MODEL_PREVIEW_DISPOSED: 'fault',
   E_MODEL_RENDERER_UNAVAILABLE: 'fault',
+  /** `selectPlate` with no source kept: a byte source needs `retainSource: 'copy'` (a `File` is kept for free). */
+  E_NO_RETAINED_SOURCE: 'fault',
   E_PARSE_OPTION: 'fault',
   E_POST_FAILED: 'fault',
   E_PREVIEW_BUILD: 'fault',

@@ -195,6 +195,11 @@ never force-applied over a bed you set.
 | ![An Easel CNC carve colored by move kind, cut moves pink and rapid moves blue](../media/cnc-cut-vs-rapid.png) | ![A CNC bolt circle plus frame computed by a parametric program](../media/parametric-bolt-circle.png) |
 | **Cut vs rapid.** Non-extrusion toolpaths classify tool-engaged moves as `Cut`; color by cut-vs-rapid or tool power. | **Parametric programs (RS274NGC).** Geometry the machine *computes* — a `while`-loop bolt circle + subroutine — resolved to the real toolpath. |
 
+| | |
+|---|---|
+| ![A pen plotter drawing, a rectangle and a circle in pink with blue pen-up moves between them](../media/pen-plotter-strokes.png) | |
+| **Pen plotters.** Tell the parser how your machine lifts the pen (`parseOptions.pen`) and pen-down strokes become cuts; pen-up moves stay travel. | |
+
 Canned drilling cycles (`G81`/`G82`/`G83`) expand; controller support is **honesty-tiered**
 (experimental until hardware-validated) but geometry always parses. Parametric execution is
 **bounded** and reports `parametricProgram: 'known'` only on a clean run. See

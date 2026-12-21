@@ -54,6 +54,32 @@ It lives behind the `/model` subpath so toolpath-only consumers never bundle the
 event carries the honest `ModelReadyInfo` (`objectCount`, `materials` tier, `bounds`, `instancedCount`,
 `plates?`). The showcase examples put Preview and Prepare behind one toggle.
 
+### Loading a model imperatively: `setSource` resolves an outcome
+
+`controls.setSource(input)` (and the hook / handle / element method of the same name) resolves a
+`ModelLoadOutcome` and **never rejects**, the same shape the toolpath `parse()` resolves:
+
+```ts
+const out = await controls.setSource({ kind: '3mf', bytes });
+if (out.ok) show(out.result.objectCount); // out.result is the same ModelReadyInfo the `ready` event carries
+else if (out.cancelled) return; // replaced by a newer setSource, or the viewer was disposed first
+else console.error(out.error.code, out.error.message); // out.error.cause is the original error, when there is one
+```
+
+- A load that wins resolves `{ ok: true, result }`.
+- A load a newer `setSource` replaced, or one still running when the viewer is disposed, resolves
+  `{ ok: false, cancelled: true }` straight away and emits no event.
+- A failed load resolves `{ ok: false, error: { code, message, cause? } }` (the `error` event and
+  `state.error` still report it, as before). `code` is the loader's own (for example `E_MODEL_EMPTY`) or
+  `E_MODEL_PARSE`.
+- `setSource` called after the viewer is disposed resolves `{ ok: false, error: { code: 'E_MODEL_PREVIEW_DISPOSED' } }`.
+  This differs from the toolpath viewer, whose after-dispose code is `E_DISPOSED`, on purpose: renaming the
+  documented model code is a separate breaking change.
+- A call made before the canvas binds settles once the canvas binds and the load runs.
+
+The declarative `source` prop / attribute needs none of this. Only code that awaits `setSource` changes:
+**`await setSource` now resolves an outcome; check `.ok`** (it used to resolve the model info and reject on failure).
+
 ## Try the examples
 
 Each adapter ships a runnable Vite example in the repository with **two tiers**, both driving the
@@ -78,7 +104,7 @@ that grey out with a reason when a file can't support them, declarative feature-
 The declarative props below are equivalent across the Vue, React, and Svelte components (camelCase),
 and are attributes or properties on the Web Component (see the Web Component note for which is which):
 
-**Source & parse** — `source` · `parseOptions` · `renderer` (`'3d'`/`'2d'`) · `createWorker`
+**Source & parse** — `source` · `parseOptions` · `plate` · `retainSource` · `renderer` (`'3d'`/`'2d'`) · `createWorker`
 **Inspect** — `layerRange` · `scrub` · `scrubTime` · `showTravel` · `showWipe` · `showCut` · `showRetractions` ·
 `hiddenFeatureRoles`
 **Appearance** — `colorMode` · `theme`
@@ -88,19 +114,88 @@ and are attributes or properties on the Web Component (see the Web Component not
 
 A `Uint8Array` or `ArrayBuffer` given as `source` (or to `controls.parse`) is handed to the parse
 worker without copying, so that buffer is empty afterwards. In every adapter, changing `parseOptions`
-alone does not re-parse: the next parse uses the current `parseOptions`. To parse the same file again —
-for example a different plate — set a new `source` that is a fresh copy (`bytes.slice()`), or call
-`controls.parse(bytes.slice(), { plate: 1 })`. Passing the
-already-used buffer fails with `E_POST_FAILED`, and the preview keeps working. A `File` source can
-be re-parsed as-is.
+alone does not re-parse: the next parse uses the current `parseOptions`. To parse the same file again,
+set a new `source` that is a fresh copy (`bytes.slice()`), or call `controls.parse(bytes.slice(), opts)`.
+Passing the already-used buffer (a `Uint8Array` or an `ArrayBuffer`) fails with `E_POST_FAILED`, and the preview
+keeps working. A `Blob` or `File` source can be re-parsed as-is.
+
+**Switching plates without sending the file again.** A `.gcode.3mf` holds one G-code payload per plate and
+the preview shows one at a time. After the file loads, `state.plates` lists them (`{ list, parsed }`, `null`
+for a file without plates), and `controls.selectPlate(n)` shows plate `n` (an index into `list`) by
+re-parsing the source the preview kept, with the options of the last parse and `plate: n`. It costs one plate
+parse and uses the same last-wins path as `parse()`: a newer call supersedes an older one
+(`{ ok: false, cancelled: true }`). The declarative form is the `plate` prop (`plate` attribute on
+`<gcode-preview>`): set with `source` it is the plate that parse loads; changed later it calls `selectPlate`;
+unchanged, it does nothing. A prop left `null` or unset leaves the plate to `parseOptions.plate`.
+A plate is a whole number >= 0, wherever it comes from. `selectPlate(n)` and a changed `plate` prop throw
+`RangeError` for anything else, and so does setting the `<gcode-preview>` `plate` property (a bad `plate`
+attribute in markup is ignored, never thrown). A bad plate that rides a source, or in `parse(source, { plate })`
+and `parseDefaults`, does not throw: the parse ends like any bad input, with a `parse-error` event
+(`E_PARSE_OPTION`, a message that names the plate) and `{ ok: false }`, so a prop set with its source reaches
+`onParseError` / `parse-error` rather than an uncaught exception. A whole number past the last plate is still
+`E_CONTAINER_NO_PAYLOAD`. **Behaviour change:** `parse(source, { plate: 1.5 })` (also negative, `NaN`,
+`Infinity` or a string) used to be ignored for a plain file and ended `E_CONTAINER_NO_PAYLOAD` for a container;
+it now ends in that `E_PARSE_OPTION` parse error for both. `null` still means no plate was asked for.
+On a plain (non-container) file `selectPlate` still re-parses the whole file, and `plates` stays `null`, so
+only offer a picker when `state.plates` is not `null`.
+
+**Labelling a plate.** Each `list` entry is `{ index, name, number?, displayName? }`. `index` is what
+`selectPlate` and the `plate` prop take; `name` is the archive entry (`Metadata/plate_3.gcode`). `number` is the
+slicer's own plate number, the N of `plate_N.gcode`, as a number: a file with plates 1 and 3 has indices 0 and 1
+and numbers 1 and 3 (leading zeros are dropped, and it is absent if the digits are not a safe integer).
+`displayName` is the name the user gave the plate in Bambu Studio / OrcaSlicer (`plater_name` in
+`Metadata/model_settings.config`, matched by `plater_id` equal to `number`; at most 256 characters, XML
+entities decoded, control characters removed); it is absent when the file holds none, which is the usual
+case for a plate nobody renamed. Both are absent for a container without plate numbers. `number` is not
+unique (`plate_1`, `plate_01` and `plate_001` all give 1), so use `index` as the list key. Prefer `displayName`, then `number`, then `index + 1`:
+
+```ts
+const label = (p: PlateSummary): string => p.displayName ?? (p.number !== undefined ? `Plate ${p.number}` : `Plate ${p.index + 1}`);
+// plates 1 and 3, the second renamed "Lid": ["Plate 1", "Lid"]
+```
+
+**You do not need your own queue.** Changing `source` or `plate` while a parse is running (a picker that fires
+on every arrow key, a quick plate switch) is safe on every adapter. The running parse is cancelled, the
+calls that arrive meanwhile wait for it, and only the newest of the waiting calls parses: older calls resolve
+`{ ok: false, cancelled: true }`, no second parse starts while one is open, and `E_BUSY` never reaches you.
+Do not hold a pick back until the build finishes, and do not hand the preview a fresh copy of the bytes just
+to force a re-parse. A superseded call emits no `parse-error`.
+
+What is kept depends on the source:
+
+- A **`Blob`** (a `File` is one) is kept automatically. It is a handle, so this costs no memory, and it is the
+  recommended way to feed a multi-plate file.
+- **Bytes** (`Uint8Array` / `ArrayBuffer`) are handed to the worker, so the preview keeps one only when you ask:
+  `retainSource: 'copy'` (the `retainSource` prop, the `retain-source="copy"` attribute, or the controller
+  option) keeps one private copy for as long as it is the latest source, which holds the file's size in
+  memory. Without it `selectPlate` resolves `{ ok: false, error: { code: 'E_NO_RETAINED_SOURCE' } }`
+  and nothing changes. `retainSource` is read once, when the component is created.
+- A bad index (anything but a whole number ≥ 0) throws `RangeError` at once, as the other controls do.
 
 Each fires the same events (naming follows each framework's idiom): parse lifecycle
 (`ready` / `parse-error` / `parse-cancelled` / `parse-progress`), staged preparation (`stage`),
 `build-complete`, `quality-fallback`, camera settle (`camera-change`), machine geometry
 (`machine-geometry-discovered` / `machine-geometry-mismatch`), `progress-presentation-changed`,
+`render-stats` (the build's diagnostics: a frozen snapshot equal to what `controls.getRenderStats()` returns),
+`mapped-progress` (every live-progress result, equal to what `observeProgress` / `tickProgress` return; compare by value, since a framework may wrap the object it hands you),
 `disclosure`, `renderer-unsupported`, and `error`. Every parse that starts ends with exactly one of `ready`,
 `parse-error` or `parse-cancelled`; a parse replaced by a newer source reports `parse-cancelled`, and one
 replaced before it started emits nothing.
+
+Live progress can run its own staleness check. Set `progressStaleAfterMs` (milliseconds, a finite number of 0 or
+more) and the preview runs one internal timer while observations arrive, firing `mapped-progress` for each tick
+and stopping once the position is stale; the next observation restarts it. `clearProgress()`, a new parse and
+unmounting stop it, and with the option unset there is no timer. Set `progressClock` to read time on the same
+base as your observations' `timestampMs` (default `Date.now`, so pass `() => performance.now()` if that is how
+you stamp them). If the clock reads more than 5 s behind an observation, or more than a day ahead, the timer
+stays off and a `progress-clock-mismatch` notice appears in `state.disclosures` instead of every position
+turning stale. Both are construction-time and, on `<gcode-preview>`, properties only. A bad value throws
+`RangeError`. To get the exposed handle with types: Vue `ref<GcodePreviewExposed | null>`, React
+`useRef<GcodePreviewHandle>` on `ref`, Svelte `bind:this` then `.preview`, the element itself.
+
+`controls.setView(view)` is the re-snap: it puts the camera back on a preset (`top`, `front`, `iso`, …) whenever you
+call it, including after the user has orbited away and when `view` is already set to the same preset. The `view`
+prop applies a preset when the prop changes (and at mount); to snap back to the same one, call `setView`.
 
 A control you call before the 3D renderer has loaded is queued and applied when it is ready. A bad value, for
 example a theme opacity outside 0–1, is never queued: the call throws `RangeError` at once, before and after the
@@ -221,6 +316,7 @@ Every error is `{ code, message }`, plus two optional fields:
 | `E_RENDERER_LOAD` with `reason: 'start'` | The 3D renderer downloaded but could not start, usually because the device or browser has no WebGL. Read `cause` for the browser's error: a renderer option the renderer rejects lands here too | Fall back to `renderer: { mode: '2d' }`; reloading won't help |
 | `E_WORKER_TERMINATED` | You passed a single `Worker` instance as `createWorker` and it was terminated (a cancel that the worker did not acknowledge in time, a crash, or `dispose()`); the next parse used to hang | Pass a factory, `createWorker: () => new Worker(…)`, so each parse gets a fresh worker |
 | `E_POST_FAILED` | You re-parsed a buffer that was already handed to the worker | Pass `bytes.slice()` each time. The browser's `DataCloneError` is on `cause` |
+| `E_NO_RETAINED_SOURCE` | `controls.selectPlate(n)` (or a changed `plate` prop) with nothing to re-parse: the source was bytes and `retainSource: 'copy'` was not set, or nothing has been parsed. It resolves as a value, with no event, and changes nothing | Feed the file as a `File`, or set `retainSource: 'copy'` before the first parse |
 | `E_CONTROL_REJECTED` | The renderer rejected a control you queued before it loaded. Rare: a bad value throws `RangeError` from the call instead (see above) | Fix the value named in the message |
 | `E_CAPTURE_UNSUPPORTED` | `capture()` was called before the 3D renderer is ready, or on the 2D renderer | Call it once the 3D view shows the file (the `stage` event's `ready` stage); `ready` can fire before the 3D chunk has bound, so retry on this code |
 | `E_PARSE_OPTION`, `E_MODEL_OPTION` | A `parseOptions` or model limit is not a usable number | Pass a finite whole number; there is no `Infinity` |
@@ -276,7 +372,9 @@ It goes by the `code` alone, never by the error's class. A code it doesn't know 
   like this). The browser's event is on `cause`. The toolkit doesn't guess at a cause.
 
 Parse warnings are a separate channel: `{ code, message, severity }` records on the parse result and the
-`parse-complete` event. They don't stop a parse and aren't errors.
+`parse-complete` event. They don't stop a parse and aren't errors. Some codes also carry `params`, the
+numbers and names in the message, so you can write your own text. Every adapter passes them through
+unchanged. See "Capabilities & warnings on `ready`" in [Recipes](recipes.md).
 
 ### A 2D-only app
 
@@ -290,6 +388,36 @@ await import('@chestnutlabs/gcode-renderer-three');
 ```
 
 `@chestnutlabs/gcode-renderer-three/lite` is the three-free entry; most apps never import it.
+
+### Renderer options
+
+Every component takes the less common renderer settings in one object: `rendererOptions` on the Vue, React and
+Svelte components, and the `rendererOptions` property on `<gcode-preview>` (an object, so there is no attribute).
+The lower-level APIs (`useGcodePreview`, `createGcodePreview`, `createPreviewController`) take the same keys in
+`renderer`. Set them at mount: the renderer reads them when it starts.
+
+| Option | What it does | Renderer |
+| --- | --- | --- |
+| `mode` | `'3d'` (default) or `'2d'`. The components also take it as `renderer` | both |
+| `adjacentLayers` | How many layers below the current one the 2D view draws faded (default 1). The components also take it as `adjacentLayers` | 2D |
+| `ghostOpacity` | Opacity of those faded layers, in `[0, 1]` (default 0.25) | 2D |
+| `geometryConcurrency` | Parallel tube building: `'auto'` (default), `'off'`, or a worker count | 3D |
+| `geometryMemoryBudgetBytes` | The most tube data the parallel build holds at once | 3D |
+| `createGeometryWorker` | The factory for the parallel build's workers. Pass `createInlineGeometryWorker` on esbuild or plain Rollup ([workers guide](concept-workers.md#parallel-tube-building-without-bundler-worker-support)). `null` keeps the default | 3D |
+| `createRenderer` | Your own WebGL renderer factory (tests, custom contexts) | 3D |
+| `scheduleFrame` | Your own frame scheduler in place of `requestAnimationFrame` (tests) | 3D |
+| `chunksPerTick` | How many geometry chunks the build adds per frame | 3D |
+
+```ts
+import { createInlineGeometryWorker } from '@chestnutlabs/gcode-renderer-three/inline-worker';
+
+// Vue: <GcodePreview :renderer-options="{ createGeometryWorker: createInlineGeometryWorker }" />
+// React: <GcodePreview rendererOptions={{ createGeometryWorker: createInlineGeometryWorker }} />
+// Web Component: el.rendererOptions = { createGeometryWorker: createInlineGeometryWorker };
+```
+
+A `createGeometryWorker` that is not a function throws `TypeError` when the viewer is created.
+`geometryConcurrency: 'off'` makes no workers, so a factory you pass is not called.
 
 ## Look, lens and plate (opt-in)
 
@@ -308,6 +436,7 @@ The [Studio look and build plate](guide-looks-lens-plate.md) guide has the full 
 | Plate | `buildVolume` (already there) | `buildVolume` (new), `controls.setBuildVolume(def \| null)` |
 | Placement | n/a | `placement` + `placementOffset` on `ready` and in state: `known` / `inferred` / `approximated`, or `null` when no plate is drawn |
 | Cage | `showVolumeCage` / `show-volume-cage`, `controls.setBuildVolumeCage(visible)` | the same; it drops only the wireframe, the plate, grid and shadow stay |
+| Resize framing | n/a | `autoFrameOnResize` / `auto-frame-on-resize` (mount-time only, default `true`) |
 
 Deliberate differences, not drift:
 
@@ -315,10 +444,24 @@ Deliberate differences, not drift:
   property. An invalid attribute value (non-numeric or outside 10-120) is ignored and the last valid lens is kept; setting
   the property to an invalid value throws `RangeError`. `theme` and `buildVolume` are properties only (objects).
   `show-volume-cage` is an attribute too: absent or anything but `"false"` means the cage is on.
+- **Re-framing on resize (model viewer).** By default the model viewer re-fits the model when its canvas resizes,
+  until the user first moves the camera. `autoFrameOnResize={false}` (React, Svelte), `:auto-frame-on-resize="false"`
+  (Vue) or `auto-frame-on-resize="false"` (`<gcode-model-viewer>`, absent or anything but `"false"` means on) keeps the
+  camera where it is through resizes. It is read once, when the viewer mounts: changing it later does nothing, and
+  there is no `controls` setter. A `null` or unset prop is the default (`true`); on `<gcode-model-viewer>`, setting the `autoFrameOnResize`
+  property to `null` leaves the attribute as it is, so `null` after `false` keeps `false` (also before the element connects); remove the attribute for the default. `useModelViewer`, `createModelViewer`
+  and `createModelPreviewController` take the same `autoFrameOnResize` option. The toolpath viewer has no equivalent.
 - **Clearing the plate.** On the model viewer, `setBuildVolume(null)` (or a `buildVolume` prop cleared to `null`)
   removes the plate. On the toolpath viewer it does nothing: the current plate stays, also after a volume was set,
   and a bed found in a later file is reported (`machine-geometry-discovered`) but not applied. The toolpath renderer
   has no "remove the plate" operation. Before any volume is set, `buildVolume: null` there lets a file's bed apply.
+- **`null` on the model viewer's props.** The same rule as the toolpath viewer, on all four adapters: a prop that is
+  `null` when the viewer mounts means the default, and a prop set to `null` later leaves the current value (the lens,
+  backdrop, theme, view, pixel ratio, interaction quality and cage state do not change). The two exceptions are
+  `buildVolume` (`null` removes the plate) and `renderScope` (`null` shows the whole source). On the Web Component the
+  same holds for the properties; `showVolumeCage = null` leaves the cage as it is. Using `createModelPreviewController`
+  directly (no adapter) follows the same rule: `null` options mean the default, and `null` passed to a setter
+  (`setView`, `setBackground`, `setTheme`, `setCameraFov` and the rest) is ignored.
 - **Model viewer themes.** Only `background`, the grid and outline fields, `bedSurface` and `contactShadow` apply.
   `theme.background` beats the `background` prop, which is the fallback tier.
 - **2D renderer** (`renderer="2d"`). A flat top-down view: `theme` and the cage are ignored (no-ops). A lens, as a

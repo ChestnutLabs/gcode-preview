@@ -139,7 +139,8 @@ const off = controller.onStateChange((s) => {
   //    instancedCount, decimationApplied, bounds, plates, hasPlates, cameraState, progress, error
 });
 controller.bindCanvas(canvas);                       // a real <canvas> in the page
-await controller.controls.setSource({ kind: '3mf', bytes });
+const out = await controller.controls.setSource({ kind: '3mf', bytes }); // a ModelLoadOutcome; never rejects
+if (!out.ok) console.warn(out.cancelled ? 'replaced or disposed' : out.error.code); // out.result is the model info
 // ...on teardown:
 off();
 controller.dispose();
@@ -152,11 +153,14 @@ tier the still and viewer report (`'known'` / `'approximated'` / `'unavailable'`
 
 The controller keeps the latest `setRenderScope`, `setBackground` and `setInteractionQuality` values,
 so a canvas rebind (a StrictMode remount, a replaced canvas) keeps them. `setSource` after `dispose()`
-rejects with `E_MODEL_PREVIEW_DISPOSED`, and `capture()` before a canvas is bound rejects with
+resolves `{ ok: false, error: { code: 'E_MODEL_PREVIEW_DISPOSED' } }`, and `capture()` before a canvas is bound rejects with
 `CaptureUnsupportedError` (`code: 'E_CAPTURE_UNSUPPORTED'`). A `setSource` that a newer one replaced
-rejects its own promise but emits no `error` event. A render scope must set exactly one of `objectIds`
+(or that `dispose()` cut short) resolves `{ ok: false, cancelled: true }` and emits no event. A render scope must set exactly one of `objectIds`
 (a string array), `plateId` (an integer) or `instanceFilter` (a function); anything else throws
 `RangeError`, in `setRenderScope`, the controller options and `renderModelStill`.
+
+The engine-level `ModelViewer.setSource` (from `createModelViewer`, or `controller.raw.viewer()`) keeps its
+old contract: it resolves the `ModelReadyInfo` and rejects on failure. Only `controls.setSource` resolves an outcome.
 
 A portable behavioral suite ships at the `/testing` subpath: `runModelBehavioralSuite(name, api,
 harness)` runs one shared set of assertions against any adapter, so every framework's `<ModelViewer>`

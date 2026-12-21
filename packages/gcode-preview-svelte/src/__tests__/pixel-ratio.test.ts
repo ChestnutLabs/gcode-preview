@@ -28,8 +28,8 @@ describe('Svelte <GcodePreview> pixelRatio', () => {
 describe('Svelte <ModelViewer> pixelRatio', () => {
   it('the shell declares, passes and re-applies the prop', () => {
     expect(MODEL).toMatch(/export let pixelRatio = undefined;/);
-    expect(MODEL).toMatch(/createModelViewer\(\{[^}]*\n\s+pixelRatio,\n/);
-    expect(MODEL).toMatch(/\$: if \(pixelRatio !== undefined\) viewer\.controls\.setPixelRatio\(pixelRatio\);/);
+    expect(MODEL).toMatch(/createModelViewer\(\{[^}]*\n\s+pixelRatio: pixelRatio \?\? undefined,\n/);
+    expect(MODEL).toMatch(/\$: if \(pixelRatio != null\) viewer\.controls\.setPixelRatio\(pixelRatio\);/);
   });
 
   it('createModelViewer: the option applies on bind and setPixelRatio follows', () => {

@@ -15,6 +15,7 @@ import {
   type CaptureOptions,
   type GcodePreviewControls,
   type GcodePreviewState,
+  type ParseInput,
   type ParseOutcome,
   type PreviewControllerOptions,
   type PreviewEvent,
@@ -25,6 +26,7 @@ import {
 export type {
   GcodePreviewControls,
   GcodePreviewState,
+  ParseInput,
   ParseOutcome,
   PreviewError,
   PreviewEvent,
@@ -39,7 +41,7 @@ export type UseGcodePreviewOptions = PreviewControllerOptions;
 export interface GcodePreviewHandle {
   /** Bind to a <canvas> template ref; rebinding disposes and rebuilds safely. */
   canvasRef: Ref<HTMLCanvasElement | null>;
-  parse(input: Uint8Array | ArrayBuffer | File, opts?: WireParseOptions): Promise<ParseOutcome>;
+  parse(input: ParseInput, opts?: WireParseOptions): Promise<ParseOutcome>;
   cancel(): void;
   /** DD-006: map one observation and drive the overlay. Null before a successful parse. */
   observeProgress(obs: ProgressObservation): MappedProgress | null;

@@ -34,11 +34,29 @@ Brim; gate on `capabilities.featureRoles`), `progress` (DD-006 observation), `cr
 matching callbacks (`onReady`, `onCameraChange`, `onParseError`, `onParseCancelled`,
 `onParseProgress`, `onStage`, `onBuildComplete`, `onQualityFallback`,
 `onMachineGeometryMismatch`/`Discovered`, `onProgressPresentationChanged`, `onDisclosure` (text, then the same notices as `{ code, params }` records),
-`onRendererUnsupported`, `onError`). The full handle is reachable via `ref`; its `controls` reach the imperative surface —
+`onRendererUnsupported`, `onRenderStats` (a frozen snapshot equal to `getRenderStats()`), `onMappedProgress` (what
+`observeProgress` / `tickProgress` return), `onError`). `progressStaleAfterMs` (ms; unset or `null` = no timer) and
+`progressClock` (`() => number`, default `Date.now`) run the stale tick for `progress` for you; both are read at
+mount and a bad value throws `RangeError`. The full handle (`GcodePreviewHandle`, the type of `ref`) is reachable via `ref`; its `controls` reach the imperative surface —
 `getRenderStats()` (render diagnostics), `pickSegment(ndcX, ndcY, threshold?)` (source-mapping /
 picking), `isColorModeAvailable(mode)`, and `capture(opts?)` (image `Blob`, also `handle.capture`).
 The handle `state` carries capability-aware UI data (`availableColorModes`, `hasRetractions`,
 `hasColorChanges`).
+
+## Multi-plate files (`.gcode.3mf`)
+
+Show another plate without sending the file again. Give the component a `File` and a `plate`; changing
+`plate` re-parses the file the preview kept, and `handle.state.plates` lists the plates for a picker.
+
+```tsx
+<GcodePreview source={file} plate={plate} />
+// handle.state.plates → { list: [{ index, name }, …], parsed } (null for a file without plates)
+// handle.controls.selectPlate(2) → Promise<ParseOutcome>, the imperative form
+```
+
+A `File` or `Blob` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retainSource="copy"`
+(one private copy); without it `selectPlate` resolves `E_NO_RETAINED_SOURCE`. See
+[Adapters](../../docs/manual/adapters.md).
 
 ## Headless hook (build your own controls)
 
@@ -109,6 +127,9 @@ const theme = studioTheme('dark'); // module scope (or useMemo): a new object ea
 
 `<ModelViewer>` takes `showVolumeCage` too (default `true`; `false` drops only the wireframe and keeps the plate, grid
 and shadow), and `controls.setBuildVolumeCage(visible)` changes it live.
+
+`<ModelViewer>` also re-fits the model when it resizes, until the user moves the camera. `autoFrameOnResize={false}`
+keeps the camera where it is. It is read once, when the viewer mounts; changing it afterwards does nothing.
 
 `cameraFov` takes 10-120 degrees (the default is 50) and throws `RangeError` outside it. The model viewer reports
 `placement` (`known` / `inferred` / `approximated`, or `null` with no plate) and `placementOffset` in `onReady` and its state.

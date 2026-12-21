@@ -54,6 +54,11 @@ export interface ModelViewerProps {
   interactionQuality?: 'off' | 'auto';
   /** Initial camera projection; default `'perspective'`. */
   cameraMode?: CameraMode;
+  /**
+   * Re-frame the model when the canvas resizes, until the user moves the camera. Default true; `false`
+   * keeps the pose through resizes. Mount-time only: changes after mount are ignored. null = default.
+   */
+  autoFrameOnResize?: boolean | null;
   /** Render only a subset: `{ plateId }` / `{ objectIds }` / `{ instanceFilter }`; null = whole source. */
   renderScope?: RenderScope | null;
   /** Source-model triangle / byte caps. */
@@ -65,7 +70,7 @@ export interface ModelViewerProps {
   /** Build plate under the model (DD-032): the full `BuildVolumeDef`; `null`/omitted = no plate. */
   buildVolume?: BuildVolumeDef | null;
   /** Show the build-volume wireframe cage over the plate (the plate, grid and shadow stay). Default true. */
-  showVolumeCage?: boolean;
+  showVolumeCage?: boolean | null;
   /** Plate/backdrop look, e.g. `studioTheme('dark')`; lights are deliberately not themed. Beats `background`. */
   theme?: Theme;
   /** Perspective lens in degrees, [10, 120] (default 50). Out of range throws `RangeError`. */
@@ -92,6 +97,7 @@ function ModelViewerImpl(props: ModelViewerProps, ref: ForwardedRef<ModelViewerH
     background,
     interactionQuality,
     cameraMode,
+    autoFrameOnResize,
     renderScope,
     limits,
     filamentPalette,
@@ -110,14 +116,15 @@ function ModelViewerImpl(props: ModelViewerProps, ref: ForwardedRef<ModelViewerH
     ...(background !== undefined ? { background } : {}),
     ...(interactionQuality !== undefined ? { interactionQuality } : {}),
     ...(cameraMode !== undefined ? { cameraMode } : {}),
+    ...(autoFrameOnResize != null ? { autoFrameOnResize } : {}),
     ...(limits !== undefined ? { limits } : {}),
     ...(filamentPalette !== undefined ? { filamentPalette } : {}),
     ...(loaders !== undefined ? { loaders } : {}),
     ...(renderScope != null ? { renderScope } : {}),
     ...(buildVolume != null ? { buildVolume } : {}),
     ...(theme !== undefined ? { theme } : {}),
-    ...(cameraFov !== undefined ? { cameraFov } : {}),
-    ...(pixelRatio !== undefined ? { pixelRatio } : {}),
+    ...(cameraFov != null ? { cameraFov } : {}),
+    ...(pixelRatio != null ? { pixelRatio } : {}),
     ...(createRenderer !== undefined ? { createRenderer } : {}),
     ...(createControls !== undefined ? { createControls } : {}),
     onProgress: (p) => cbRef.current.onProgress?.(p)
@@ -159,19 +166,19 @@ function ModelViewerImpl(props: ModelViewerProps, ref: ForwardedRef<ModelViewerH
 
   // ---- runtime prop wiring (each a thin controls call) ----
   useEffect(() => {
-    if (source !== null && source !== undefined) void viewer.controls.setSource(source);
+    if (source !== null) void viewer.controls.setSource(source);
   }, [viewer, source]);
   useEffect(() => {
-    if (view !== undefined) viewer.controls.setView(view);
+    if (view != null) viewer.controls.setView(view);
   }, [viewer, view]);
   useEffect(() => {
-    if (cameraState !== undefined && cameraState !== null) viewer.controls.setCameraState(cameraState);
+    if (cameraState != null) viewer.controls.setCameraState(cameraState);
   }, [viewer, cameraState]);
   useEffect(() => {
-    if (background !== undefined) viewer.controls.setBackground(background);
+    if (background != null) viewer.controls.setBackground(background);
   }, [viewer, background]);
   useEffect(() => {
-    if (interactionQuality !== undefined) viewer.controls.setInteractionQuality(interactionQuality);
+    if (interactionQuality != null) viewer.controls.setInteractionQuality(interactionQuality);
   }, [viewer, interactionQuality]);
   useEffect(() => {
     if (renderScope !== undefined) viewer.controls.setRenderScope(renderScope);
@@ -182,16 +189,17 @@ function ModelViewerImpl(props: ModelViewerProps, ref: ForwardedRef<ModelViewerH
   }, [viewer, buildVolume]);
   // Effect only (no construction option): it runs before the first frame, which the controller queues.
   useEffect(() => {
-    viewer.controls.setBuildVolumeCage(showVolumeCage ?? true);
+    // null at mount = default (cage on); null after mount keeps the current state.
+    if (showVolumeCage !== null) viewer.controls.setBuildVolumeCage(showVolumeCage ?? true);
   }, [viewer, showVolumeCage]);
   useEffect(() => {
-    if (theme !== undefined) viewer.controls.setTheme(theme);
+    if (theme != null) viewer.controls.setTheme(theme);
   }, [viewer, theme]);
   useEffect(() => {
-    if (cameraFov !== undefined) viewer.controls.setCameraFov(cameraFov);
+    if (cameraFov != null) viewer.controls.setCameraFov(cameraFov);
   }, [viewer, cameraFov]);
   useEffect(() => {
-    if (pixelRatio !== undefined) viewer.controls.setPixelRatio(pixelRatio);
+    if (pixelRatio != null) viewer.controls.setPixelRatio(pixelRatio);
   }, [viewer, pixelRatio]);
 
   return createElement('canvas', {

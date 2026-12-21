@@ -78,13 +78,15 @@ build disclosures (`pool→serial-tubes`). To keep the parallel build on esbuild
 ```ts
 import { createInlineGeometryWorker } from '@chestnutlabs/gcode-renderer-three/inline-worker';
 
+// The interactive viewer: the components' rendererOptions, or renderer on the lower-level APIs
+// <GcodePreview rendererOptions={{ createGeometryWorker: createInlineGeometryWorker }} />
+// createPreviewController({ renderer: { createGeometryWorker: createInlineGeometryWorker }, ... })
 // renderStill({ createGeometryWorker: createInlineGeometryWorker, ... })
 // new ToolpathRenderer({ createGeometryWorker: createInlineGeometryWorker, ... })
 ```
 
-> In this release the interactive viewer (`createGcodePreview` and the Vue, React, Svelte and Web Component
-> adapters) always uses the default worker factory and does not take `createGeometryWorker`. On esbuild or plain
-> Rollup it builds the tubes on the main thread, with the same output and a `pool→serial-tubes` disclosure.
+`null` or no value keeps the default factory, and `geometryConcurrency: 'off'` makes no workers at all. The
+[adapters guide](adapters.md#renderer-options) lists every `rendererOptions` key.
 
 It carries the worker as a small string (about 3.3 KB). The worker is a `blob:` URL, so a page with a
 Content-Security-Policy needs `worker-src blob:`, or `blob:` in the `child-src` / `script-src` fallback. Without it,

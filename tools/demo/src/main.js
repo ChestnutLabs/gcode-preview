@@ -16,8 +16,8 @@ import {
   colorModeReason,
   confidenceTier,
   rgbCss,
-  FIXTURE_GROUPS,
-  FIXTURE_BY_ID,
+  LAB_FIXTURE_GROUPS,
+  LAB_FIXTURE_BY_ID,
   MODEL_FIXTURES,
   MODEL_FIXTURE_BY_ID,
   count,
@@ -192,7 +192,7 @@ function populateFixtures(prepare) {
     }
     els.fixture.value = 'colored-3mf';
   } else {
-    for (const g of FIXTURE_GROUPS) {
+    for (const g of LAB_FIXTURE_GROUPS) {
       const og = document.createElement('optgroup');
       og.label = g.group;
       for (const it of g.items) {
@@ -230,7 +230,7 @@ function setMode(next) {
 }
 
 // ============ fixture picker ============
-for (const g of FIXTURE_GROUPS) {
+for (const g of LAB_FIXTURE_GROUPS) {
   const og = document.createElement('optgroup');
   og.label = g.group;
   for (const it of g.items) {
@@ -306,13 +306,13 @@ function renderLegend() {
 // ============ parse / load ============
 async function loadSelected() {
   if (mode === 'prepare') return loadSelectedModel();
-  const fx = FIXTURE_BY_ID[els.fixture.value];
+  const fx = LAB_FIXTURE_BY_ID[els.fixture.value];
   if (!fx) return;
   els.status.textContent = `Fetching ${fx.label}…`;
   try {
     const res = await fetch(fx.path);
     if (!res.ok) throw new Error(`${res.status}`);
-    await parseInput(new Uint8Array(await res.arrayBuffer()), fx.label);
+    await parseInput(new Uint8Array(await res.arrayBuffer()), fx.label, fx.parseOptions);
   } catch (err) {
     els.status.textContent = `Could not fetch ${fx.label}: ${err.message}`;
   }
@@ -333,11 +333,11 @@ function loadSelectedModel() {
   ensureModel().controls.setSource(fx.source());
 }
 
-async function parseInput(input, label) {
+async function parseInput(input, label, parseOptions) {
   setParsing(true);
   els.stage.hidden = false;
   els.stageLabel.textContent = 'Parsing…';
-  const outcome = await preview.parse(input);
+  const outcome = await preview.parse(input, parseOptions);
   setParsing(false);
   if (!outcome.ok) {
     els.stage.hidden = true;

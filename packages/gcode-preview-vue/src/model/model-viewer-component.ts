@@ -44,6 +44,12 @@ export const ModelViewer = defineComponent({
     interactionQuality: { type: String as PropType<'off' | 'auto'>, default: undefined },
     /** Initial camera projection; default `'perspective'`. */
     cameraMode: { type: String as PropType<CameraMode>, default: undefined },
+    /**
+     * Re-frame the model when the canvas resizes, until the user moves the camera. Default true; `false`
+     * keeps the pose through resizes. Mount-time only: changes after mount are ignored. null/unset = default.
+     * (`default: undefined` stops Vue casting an absent Boolean prop to false.)
+     */
+    autoFrameOnResize: { type: Boolean as PropType<boolean | null>, default: undefined },
     /** Render only a subset: `{ plateId }` / `{ objectIds }` / `{ instanceFilter }`; null = whole source. */
     renderScope: { type: Object as PropType<RenderScope | null>, default: undefined },
     /** Source-model triangle / byte caps. */
@@ -55,7 +61,7 @@ export const ModelViewer = defineComponent({
     /** Build plate under the model (DD-032): the full `BuildVolumeDef`; `null`/omitted = no plate. */
     buildVolume: { type: Object as PropType<BuildVolumeDef | null>, default: undefined },
     /** Show the build-volume wireframe cage over the plate (the plate, grid and shadow stay). Default true. */
-    showVolumeCage: { type: Boolean, default: true },
+    showVolumeCage: { type: Boolean as PropType<boolean | null>, default: true },
     /** Plate/backdrop look, e.g. `studioTheme('dark')`; lights are deliberately not themed. Beats `background`. */
     theme: { type: Object as PropType<Theme>, default: undefined },
     /** Perspective lens in degrees, [10, 120] (default 50). Out of range throws `RangeError`. */
@@ -86,15 +92,16 @@ export const ModelViewer = defineComponent({
       ...(props.background !== undefined ? { background: props.background } : {}),
       ...(props.interactionQuality !== undefined ? { interactionQuality: props.interactionQuality } : {}),
       ...(props.cameraMode !== undefined ? { cameraMode: props.cameraMode } : {}),
+      ...(props.autoFrameOnResize != null ? { autoFrameOnResize: props.autoFrameOnResize } : {}),
       ...(props.limits !== undefined ? { limits: props.limits } : {}),
       ...(props.filamentPalette !== undefined ? { filamentPalette: props.filamentPalette } : {}),
       ...(props.loaders !== undefined ? { loaders: props.loaders } : {}),
       ...(props.renderScope != null ? { renderScope: props.renderScope } : {}),
       ...(props.buildVolume != null ? { buildVolume: props.buildVolume } : {}),
-      showVolumeCage: props.showVolumeCage,
+      showVolumeCage: props.showVolumeCage ?? undefined,
       ...(props.theme !== undefined ? { theme: props.theme } : {}),
-      ...(props.cameraFov !== undefined ? { cameraFov: props.cameraFov } : {}),
-      ...(props.pixelRatio !== undefined ? { pixelRatio: props.pixelRatio } : {}),
+      ...(props.cameraFov != null ? { cameraFov: props.cameraFov } : {}),
+      ...(props.pixelRatio != null ? { pixelRatio: props.pixelRatio } : {}),
       ...(props.createRenderer !== undefined ? { createRenderer: props.createRenderer } : {}),
       ...(props.createControls !== undefined ? { createControls: props.createControls } : {}),
       onProgress: (p) => emit('progress', p)
@@ -136,27 +143,27 @@ export const ModelViewer = defineComponent({
     watch(
       () => props.view,
       (view) => {
-        if (view !== undefined) viewer.controls.setView(view);
+        if (view != null) viewer.controls.setView(view);
       },
       { immediate: true }
     );
     watch(
       () => props.cameraState,
       (state) => {
-        if (state !== undefined && state !== null) viewer.controls.setCameraState(state);
+        if (state != null) viewer.controls.setCameraState(state);
       },
       { immediate: true }
     );
     watch(
       () => props.background,
       (bg) => {
-        if (bg !== undefined) viewer.controls.setBackground(bg);
+        if (bg != null) viewer.controls.setBackground(bg);
       }
     );
     watch(
       () => props.interactionQuality,
       (mode) => {
-        if (mode !== undefined) viewer.controls.setInteractionQuality(mode);
+        if (mode != null) viewer.controls.setInteractionQuality(mode);
       }
     );
     watch(
@@ -174,24 +181,26 @@ export const ModelViewer = defineComponent({
     );
     watch(
       () => props.showVolumeCage,
-      (visible) => viewer.controls.setBuildVolumeCage(visible)
+      (visible) => {
+        if (visible != null) viewer.controls.setBuildVolumeCage(visible);
+      }
     );
     watch(
       () => props.theme,
       (theme) => {
-        if (theme !== undefined) viewer.controls.setTheme(theme);
+        if (theme != null) viewer.controls.setTheme(theme);
       }
     );
     watch(
       () => props.cameraFov,
       (fov) => {
-        if (fov !== undefined) viewer.controls.setCameraFov(fov);
+        if (fov != null) viewer.controls.setCameraFov(fov);
       }
     );
     watch(
       () => props.pixelRatio,
       (ratio) => {
-        if (ratio !== undefined) viewer.controls.setPixelRatio(ratio);
+        if (ratio != null) viewer.controls.setPixelRatio(ratio);
       }
     );
 

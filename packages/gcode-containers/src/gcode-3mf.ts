@@ -8,7 +8,7 @@
  * `openPlate(i)` streams exactly one payload with incremental caps and
  * end-of-stream CRC verification.
  */
-import type { MachineGeometry, FilamentInfo, Point2 } from '@chestnutlabs/toolpath-core';
+import { normalizeFileColor, type MachineGeometry, type FilamentInfo, type Point2 } from '@chestnutlabs/toolpath-core';
 import {
   ContainerError,
   ExpansionBudget,
@@ -28,6 +28,18 @@ export interface PlateEntry {
   index: number;
   name: string;
   estimatedBytes: number;
+  /**
+   * The slicer's plate number: the N of `Metadata/plate_N.gcode` (1-based in Bambu/Orca files; a file with
+   * plates 1 and 3 has numbers 1 and 3 at indices 0 and 1). Leading zeros are dropped (`plate_01` is 1).
+   * `undefined` when the digits are not a safe integer. NOT the parse `{plate}` index.
+   */
+  number?: number;
+  /**
+   * The plate's name as the user typed it in the slicer (`plater_name` in `Metadata/model_settings.config`),
+   * at most 256 characters. `undefined` when the file has no such name, it is empty, or the config is
+   * missing, over `maxMetadataBytes`, or unreadable.
+   */
+  displayName?: string;
 }
 
 export interface ContainerMetadata {
@@ -180,18 +192,71 @@ function machineFromSettings(settings: Record<string, unknown>, warn: Warn): Mac
 export function filamentColoursFromSettings(settings: Record<string, unknown>): (string | undefined)[] {
   const colours = settings['filament_colour'];
   if (!Array.isArray(colours)) return [];
-  return colours.slice(0, 64).map((c) => (typeof c === 'string' ? c : undefined));
+  // File data: each colour is lowercase `#rrggbb` or `undefined`, never a value a consumer must re-validate.
+  return colours.slice(0, 64).map((c) => normalizeFileColor(c));
 }
 
-function filamentsFromSettings(settings: Record<string, unknown>): FilamentInfo[] | undefined {
+function filamentsFromSettings(
+  settings: Record<string, unknown>,
+  warn: (message: string) => void
+): FilamentInfo[] | undefined {
   const types = settings['filament_type'];
   if (!Array.isArray(types)) return undefined;
   const colours = filamentColoursFromSettings(settings);
+  // The entry stays (slot and type) with the bad colour dropped; one warning covers them all.
+  if (colours.some((c) => c === undefined)) {
+    warn('filament_colour is not a hex colour (#rgb, #rrggbb or #rrggbbaa); ignored');
+  }
   return types.slice(0, 64).map((t, i) => ({
     slot: i,
     type: typeof t === 'string' ? t : undefined,
     color: colours[i]
   }));
+}
+
+const PLATE_NAME_MAX = 256;
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/** Decode the XML character references in an attribute value; a malformed or out-of-range one stays as written. */
+function decodeXml(value: string): string {
+  return value.replace(/&(?:#(\d{1,7})|#x([0-9a-fA-F]{1,6})|(amp|lt|gt|quot|apos));/g, (whole, dec, hex, named) => {
+    if (named !== undefined) return XML_ENTITIES[named];
+    const cp = dec !== undefined ? parseInt(dec, 10) : parseInt(hex, 16);
+    return cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : whole;
+  });
+}
+
+/**
+ * plater_id → plater_name from a Bambu/Orca `Metadata/model_settings.config` (`<plate>` blocks holding
+ * `<metadata key="plater_id" value="N"/>` and `<metadata key="plater_name" value="..."/>`). Tolerant text scan,
+ * linear in the input: each tag is searched forward only and the scan stops at the first `<plate>` with no
+ * `</plate>`. Empty names are left out; the first name for an id wins. Control characters are removed.
+ */
+function plateNamesFromConfig(xml: string): Map<number, string> {
+  const names = new Map<number, string>();
+  const open = /<plate\b/gi;
+  const close = /<\/plate>/gi;
+  let pos = 0;
+  for (;;) {
+    open.lastIndex = pos;
+    const o = open.exec(xml);
+    if (o === null) break;
+    close.lastIndex = o.index + o[0].length;
+    const c = close.exec(xml);
+    if (c === null) break;
+    pos = c.index + c[0].length;
+    const block = xml.slice(o.index, pos);
+    const idM = /key="plater_id"\s+value="(\d{1,15})"/i.exec(block);
+    const nameM = /key="plater_name"\s+value="([^"]*)"/i.exec(block);
+    if (idM === null || nameM === null) continue;
+    // Cap by code points, so the cut can never leave half of a surrogate pair.
+    const name = Array.from(decodeXml(nameM[1]).replace(CONTROL_CHARS, '').trim()).slice(0, PLATE_NAME_MAX).join('');
+    const id = parseInt(idM[1], 10);
+    if (name.length > 0 && !names.has(id)) names.set(id, name);
+  }
+  return names;
 }
 
 export async function openGcode3mf(bytes: Uint8Array, requested?: ContainerLimits): Promise<OpenedContainer> {
@@ -203,7 +268,7 @@ export async function openGcode3mf(bytes: Uint8Array, requested?: ContainerLimit
 
   // `number` is the N of plate_N, taken from the CANONICAL name: the raw name may use `\` or `//`
   // separators, which canonicalName normalises but PLATE_RE (anchored on `metadata/`) would not match.
-  const plates: (PlateEntry & { entry: ZipEntry; number: string })[] = [];
+  const plates: (PlateEntry & { entry: ZipEntry; digits: string })[] = [];
   for (const entry of dir.entries) {
     const m = PLATE_RE.exec(entry.name);
     if (m !== null) {
@@ -212,14 +277,14 @@ export async function openGcode3mf(bytes: Uint8Array, requested?: ContainerLimit
         name: entry.rawName,
         estimatedBytes: entry.uncompressedSize,
         entry,
-        number: m[1]
+        digits: m[1]
       });
     }
   }
-  plates.sort((a, b) => parseInt(a.number) - parseInt(b.number));
+  plates.sort((a, b) => parseInt(a.digits) - parseInt(b.digits));
   plates.forEach((p, i) => (p.index = i));
   // The plate NUMBER N from each name (plates are sorted by it; indices are positions in that order).
-  const plateNumbers = plates.map((p) => p.number);
+  const plateNumbers = plates.map((p) => p.digits);
   if (plates.length === 0) {
     // Distinguish the common user mistake: a MODEL/PROJECT 3MF (meshes, no
     // sliced G-code) vs a genuinely empty/unrecognized archive. Slicing is a
@@ -246,12 +311,22 @@ export async function openGcode3mf(bytes: Uint8Array, requested?: ContainerLimit
   const raw: Record<string, string> = {};
   let machine: MachineGeometry | undefined;
   let filaments: FilamentInfo[] | undefined;
+  // The configs are cosmetic next to the plate's G-code: a config read must never take the shared budget the largest
+  // plate's stream needs. Checked against what is LEFT, so the first config's charge counts against the second.
+  const maxPlate = Math.max(...plates.map((p) => p.estimatedBytes));
+  const fitsWithLargestPlate = (entry: ZipEntry): boolean =>
+    entry.uncompressedSize + maxPlate <= budget.remainingFor(entry.name);
   const settingsEntry = dir.entries.find((e) => e.name === 'metadata/project_settings.config');
   if (settingsEntry !== undefined) {
     if (settingsEntry.uncompressedSize > limits.maxMetadataBytes) {
       warnings.push({
         code: 'metadata-truncated',
         message: 'project_settings.config exceeds maxMetadataBytes; skipped'
+      });
+    } else if (!fitsWithLargestPlate(settingsEntry)) {
+      warnings.push({
+        code: 'metadata-truncated',
+        message: 'project_settings.config skipped: with the largest plate it would exceed maxExpandedBytesTotal'
       });
     } else {
       try {
@@ -265,7 +340,7 @@ export async function openGcode3mf(bytes: Uint8Array, requested?: ContainerLimit
         }
         const settings = parsed as Record<string, unknown>;
         machine = machineFromSettings(settings, (message) => warnings.push({ code: METADATA_INVALID, message }));
-        filaments = filamentsFromSettings(settings);
+        filaments = filamentsFromSettings(settings, (message) => warnings.push({ code: METADATA_INVALID, message }));
         for (const key of RAW_WHITELIST) {
           const v = settings[key];
           if (typeof v === 'string' || typeof v === 'number') raw[key] = String(v).slice(0, 4096);
@@ -280,9 +355,43 @@ export async function openGcode3mf(bytes: Uint8Array, requested?: ContainerLimit
     }
   }
 
+  // Plate names (model_settings.config): same bounds as project_settings.config; any failure only warns.
+  let plateNames = new Map<number, string>();
+  const namesEntry = dir.entries.find((e) => e.name === 'metadata/model_settings.config');
+  if (namesEntry !== undefined) {
+    if (namesEntry.uncompressedSize > limits.maxMetadataBytes) {
+      warnings.push({ code: 'metadata-truncated', message: 'model_settings.config exceeds maxMetadataBytes; skipped' });
+    } else if (!fitsWithLargestPlate(namesEntry)) {
+      warnings.push({
+        code: 'metadata-truncated',
+        message: 'model_settings.config skipped: with the largest plate it would exceed maxExpandedBytesTotal'
+      });
+    } else {
+      try {
+        plateNames = plateNamesFromConfig(
+          new TextDecoder().decode(await extractEntry(bytes, namesEntry, limits.maxMetadataBytes, budget))
+        );
+      } catch (err) {
+        warnings.push({
+          code: METADATA_INVALID,
+          message: `model_settings.config unreadable: ${err instanceof Error ? err.message : err}`
+        });
+      }
+    }
+  }
+
   return {
     id: 'gcode-3mf',
-    plates: plates.map(({ index, name, estimatedBytes }) => ({ index, name, estimatedBytes })),
+    plates: plates.map(({ index, name, estimatedBytes, digits }) => {
+      const n = parseInt(digits, 10);
+      const out: PlateEntry = { index, name, estimatedBytes };
+      if (Number.isSafeInteger(n)) {
+        out.number = n;
+        const displayName = plateNames.get(n);
+        if (displayName !== undefined) out.displayName = displayName;
+      }
+      return out;
+    }),
     metadata: { machine, filaments, raw, warnings },
     async thumbnailsFor(index: number): Promise<PlateThumbnails> {
       const out: PlateThumbnails = { thumbnails: [], warnings: [] };

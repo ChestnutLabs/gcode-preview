@@ -61,7 +61,7 @@ Scalar options are **attributes** (also settable as properties); rich options ar
 | `scrub-time` | `scrubTime` | number (ms of print time); a non-numeric value is ignored | — (all) |
 | `layer-range` | `layerRange` | `"start,end"` / `[number, number]` | — (all) |
 | `hidden-feature-roles` | `hiddenFeatureRoles` | `"6,7"` / `number[]` — hide roles (Skirt, Brim…) | — |
-| — | `source` | `Uint8Array \| ArrayBuffer \| File` | `null` |
+| — | `source` | `ParseInput` (`Uint8Array`, `ArrayBuffer`, `Blob` or `File`) | `null` |
 | — | `colorMode` | `ColorMode` | — |
 | — | `theme` | `Theme` | — |
 | — | `tube` | `TubeOptions` — **construction-time** | — |
@@ -90,7 +90,11 @@ Scalar options are **attributes** (also settable as properties); rich options ar
 
 `ready` · `camerachange` · `parse-error` · `parse-cancelled` · `parse-progress` · `stage` ·
 `build-complete` · `disclosure` · `quality-fallback` · `progress-presentation-changed` ·
-`machine-geometry-discovered` · `machine-geometry-mismatch` · `renderer-unsupported` · `error`.
+`machine-geometry-discovered` · `machine-geometry-mismatch` · `renderer-unsupported` · `render-stats` ·
+`mapped-progress` · `error`. `render-stats` carries `{ stats }` (a frozen snapshot equal to `controls.getRenderStats()`) and `mapped-progress` carries `{ progress }` (what `observeProgress()` / `tickProgress()` return). Two
+property-only, construction-time options run the stale tick for `progress` itself: `progressStaleAfterMs`
+(ms, finite and 0 or more; unset or `null` means no timer) and `progressClock` (`() => number`, default
+`Date.now`, on the same time base as `progress.timestampMs`). A bad value throws `RangeError` when the element connects.
 
 A `renderer-unsupported` notice for an attribute set at mount fires inside `connectedCallback`, so add the
 listener before `appendChild`; a listener added just after it misses the notice.
@@ -106,6 +110,27 @@ neutral controller surface the other adapters expose. `controls` reaches the imp
 picking), and `isColorModeAvailable(mode)`; `capture(opts?)` (image `Blob`) is both a top-level
 method and `controls.capture`. The handle `state` carries capability-aware UI data
 (`availableColorModes`, `hasRetractions`, `hasColorChanges`).
+
+## Multi-plate files (`.gcode.3mf`)
+
+Show another plate without sending the file again. Set `source` to a `File` and a `plate` attribute (or the
+`plate` property); changing it re-parses the file the element kept, and `el.state.plates` lists the
+plates for a picker.
+
+```html
+<gcode-preview plate="1"></gcode-preview>
+<script>
+  el.source = file; // parses plate 1
+  el.plate = 2; // re-parses the kept File or Blob: no bytes sent again
+  // el.controls.selectPlate(2) → Promise<ParseOutcome>, the imperative form
+  // el.state.plates → { list: [{ index, name }, …], parsed } (null for a file without plates)
+</script>
+```
+
+A `File` or `Blob` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retain-source="copy"`
+(one private copy, read when the element connects); without it `selectPlate` resolves
+`E_NO_RETAINED_SOURCE`. A `plate` attribute that is not a whole number ≥ 0 is ignored. See
+[Adapters](../../docs/manual/adapters.md).
 
 ## Model viewing (Prepare side)
 
@@ -155,6 +180,10 @@ cross-adapter tour, and `tools/example-webcomponent/model.html` for a runnable m
 `<gcode-model-viewer>` has the cage attribute too: `show-volume-cage` (absent or anything but `"false"` = cage on) with a
 matching `showVolumeCage` property, and `controls.setBuildVolumeCage(visible)`. Off drops only the wireframe; the plate,
 grid and shadow stay.
+
+`<gcode-model-viewer>` also re-fits the model when it resizes, until the user moves the camera. Set
+`auto-frame-on-resize="false"` (with a matching `autoFrameOnResize` property) to keep the camera where it is. It is read
+once, when the element connects; changing it afterwards does nothing.
 
 `camera-fov` takes 10-120 degrees (the default is 50). **An invalid attribute value (non-numeric or outside that
 range) is ignored and the last valid lens is kept; setting the `cameraFov` property to an invalid value throws

@@ -47,4 +47,35 @@ describe('controller re-parse of transferred bytes (#453)', () => {
     expect(controller.getState().error).toBeNull();
     controller.dispose();
   });
+
+  it('an already-used ArrayBuffer fails with E_POST_FAILED (cause kept), without retainSource, and the preview keeps working', async () => {
+    const canvas = document.createElement('canvas');
+    const controller = createPreviewController({
+      createWorker: () => new TransferringStubWorker(),
+      renderer: { quality: 'lines', createRenderer: () => makeSuiteStubGL(canvas), scheduleFrame: (cb) => cb() }
+    });
+    controller.bindCanvas(canvas);
+    const events: string[] = [];
+    controller.onEvent((e: PreviewEvent) => {
+      if (e.type === 'parse-error') events.push(`error:${e.code}`);
+      else if (e.type === 'parse-started' || e.type === 'parse-complete') events.push(e.type);
+    });
+    const buf = new ArrayBuffer(1_000);
+    expect((await controller.parse(buf)).ok).toBe(true);
+    expect(buf.byteLength).toBe(0); // the first parse's transfer detached it
+
+    const again = await controller.parse(buf);
+    expect(again).toMatchObject({ ok: false, error: { code: 'E_POST_FAILED' } });
+    expect(again.ok === false && !again.cancelled ? again.error.cause : null).toBeInstanceOf(TypeError);
+    expect(again.ok === false && !again.cancelled ? again.error.message : '').toMatch(
+      /^could not send the parse to the worker: .+/
+    );
+    expect(controller.getState().error?.code).toBe('E_POST_FAILED');
+    expect(controller.getState().parsing).toBe(false);
+    expect(events).toEqual(['parse-started', 'parse-complete', 'parse-started', 'error:E_POST_FAILED']);
+
+    expect((await controller.parse(new ArrayBuffer(1_000))).ok).toBe(true);
+    expect(controller.getState().error).toBeNull();
+    controller.dispose();
+  });
 });

@@ -75,13 +75,45 @@ export type FeatureRoleName = keyof typeof FeatureRole;
 /** A {@link FeatureRole} value (the numeric code stored per segment in `segments.feature`). */
 export type FeatureRoleValue = (typeof FeatureRole)[FeatureRoleName];
 
+/**
+ * A warning's numbers and names, for consumers that write their own (translated) sentence instead of showing
+ * the English `message`. Same shape as `DisclosureRecord.params`: only numbers and strings, so it survives
+ * structured clone and JSON. A string param is short and normalized, never raw file text (a command is
+ * `m600`, not the line as written).
+ */
+export type WarningParams = Readonly<Record<string, number | string>>;
+
 export interface Warning {
   code: string;
   message: string;
   severity: Severity;
   srcByte?: number;
   count?: number;
+  /**
+   * Present only for the codes in {@link WARNING_PARAM_KEYS}, with exactly those keys. A code that repeats is
+   * stored once: `params`, like `message` and `srcByte`, describe the first occurrence, and `count` says how many.
+   */
+  params?: WarningParams;
 }
+
+/**
+ * The warning codes that carry {@link Warning.params}, and their keys. Other codes have no `params` (yet).
+ *
+ * - `canned-cycle-repeat-limit`: `l` (the L word), `limit` (`maxProgramIterations`), `left` (budget left before
+ *   this cycle), `repeats` (how many times it ran).
+ * - `unsupported-command`: `command` (the normalized command word, lower-cased, e.g. `m701`).
+ * - `pen-state-conflict`: `trigger`, `'fdm'` or `'spindle'` (what showed the file is not a pen plotter).
+ * - `line-too-long`: `length` (the line's length in characters), `limit` (`maxLineLength`).
+ * - `layers-partially-inferred`: `paths` (paths not in the layer index).
+ */
+export const WARNING_PARAM_KEYS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  // Frozen at runtime too: one shared table, so a consumer's write can't change what the guards compare against.
+  'canned-cycle-repeat-limit': Object.freeze(['l', 'limit', 'left', 'repeats']),
+  'unsupported-command': Object.freeze(['command']),
+  'pen-state-conflict': Object.freeze(['trigger']),
+  'line-too-long': Object.freeze(['length', 'limit']),
+  'layers-partially-inferred': Object.freeze(['paths'])
+});
 
 export interface DialectDecision {
   id: string;

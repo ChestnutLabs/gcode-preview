@@ -14,13 +14,15 @@ render what is known and disclose what is not.
 
 Slicer comments are untrusted file data. A comment whose value cannot be true is left out of the
 metadata. That covers a print time or filament total that overflows or is not a number (Cura `;TIME:`
-included), a print height of zero or less, a bed outline that encloses no area, and a comment thumbnail
+included), a print height of zero or less, a bed outline that encloses no area, a filament colour that is not a hex colour
+(`#rgb`, `#rrggbb` or `#rrggbbaa`), and a comment thumbnail
 that is malformed (dimensions outside 1..65535, over the size cap, longer than declared, not base64,
 or never closed). The parse records one `dialect-metadata-invalid` warning for these, with a count. A bed
 point that is not finite gives no bed, with the `dialect-bed-unparsed` warning. When a file carries more
 of something than the annotator keeps (thumbnails, object names, filament slots), the extra entries are
 dropped with a `dialect-annotation-truncated` warning. It never reports `NaN` or `Infinity`, and it
-never fails the parse. Filament colours may be `#RRGGBB` or `#RRGGBBAA`; the alpha is ignored.
+never fails the parse. A filament colour is kept as lowercase `#rrggbb` (`#ABC` becomes `#aabbcc`, an alpha is dropped); a bad one
+leaves the filament in place with no colour.
 
 A custom adapter gets the same treatment. Sink input that cannot be used (an object value outside
 1..10,000, a tool id that is not a whole number, a colour that is not a string) is dropped with a

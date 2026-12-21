@@ -39,7 +39,7 @@ frequently reached-for ones:
 
 | Prop | Purpose |
 |---|---|
-| `source` | `Uint8Array \| ArrayBuffer \| File` — changing it re-parses |
+| `source` | `ParseInput` (`Uint8Array`, `ArrayBuffer`, `Blob` or `File`) — changing it re-parses |
 | `parse-options` | wire options (limits, dialects, containers, plate selection) |
 | `renderer` | `'3d'` (Three.js) or `'2d'` (Canvas fallback) — construction-time |
 | `build-volume` | consumer-configured plate — wins over file-discovered geometry; discovery is then emitted, not applied |
@@ -55,11 +55,29 @@ frequently reached-for ones:
 
 Emits (14): `ready`, `camera-change`, `parse-error`, `parse-cancelled`, `parse-progress`, `stage`,
 `build-complete`, `quality-fallback`, `machine-geometry-mismatch`, `machine-geometry-discovered`,
-`progress-presentation-changed`, `disclosure`, `renderer-unsupported`, `error`. The underlying handle is exposed for
-template refs (`ref.preview`); its `controls` reach the imperative surface — `getRenderStats()`
+`progress-presentation-changed`, `disclosure`, `renderer-unsupported`, `render-stats` (a frozen snapshot equal to
+`getRenderStats()`), `mapped-progress` (what `observeProgress` / `tickProgress` return), `error`. The props
+`progressStaleAfterMs` (ms; unset or `null` = no timer) and `progressClock` (`() => number`, default `Date.now`) run
+the stale tick for `progress`; both are read at setup and a bad value throws `RangeError`. The underlying handle is
+exposed for template refs, typed as `GcodePreviewExposed` (`ref<GcodePreviewExposed | null>`, then `ref.value?.preview`); its `controls` reach the imperative surface — `getRenderStats()`
 (render diagnostics), `pickSegment(ndcX, ndcY, threshold?)` (source-mapping / picking),
 `isColorModeAvailable(mode)`, and `capture(opts?)` (image `Blob`, also `handle.capture`). The handle
 `state` carries capability-aware UI data (`availableColorModes`, `hasRetractions`, `hasColorChanges`).
+
+## Multi-plate files (`.gcode.3mf`)
+
+Show another plate without sending the file again. Give the component a `File` and a `plate`; changing
+`plate` re-parses the file the preview kept, and `preview.state.plates` lists the plates for a picker.
+
+```vue
+<GcodePreview :source="file" :plate="plate" />
+<!-- preview.state.plates → { list: [{ index, name }, …], parsed } (null for a file without plates) -->
+<!-- preview.controls.selectPlate(2) → Promise<ParseOutcome>, the imperative form -->
+```
+
+A `File` or `Blob` is kept for free. A `Uint8Array` / `ArrayBuffer` source is kept only with `retain-source="copy"`
+(one private copy); without it `selectPlate` resolves `E_NO_RETAINED_SOURCE`. See
+[Adapters](../../docs/manual/adapters.md).
 
 ## Headless composable (build your own controls)
 
@@ -152,6 +170,9 @@ import { studioTheme, STUDIO_CAMERA_FOV } from '@chestnutlabs/gcode-renderer-thr
 
 `<ModelViewer>` takes `:show-volume-cage` too (default `true`; `false` drops only the wireframe and keeps the plate,
 grid and shadow), and `controls.setBuildVolumeCage(visible)` changes it live.
+
+`<ModelViewer>` also re-fits the model when it resizes, until the user moves the camera. `:auto-frame-on-resize="false"`
+keeps the camera where it is. It is read once, when the viewer mounts; changing it afterwards does nothing.
 
 `:camera-fov` takes 10-120 degrees (the default is 50) and throws `RangeError` outside it. The model viewer reports
 `placement` (`known` / `inferred` / `approximated`, or `null` with no plate) and `placementOffset` on `@ready` and in its state.

@@ -13,7 +13,13 @@ import {
   makeSuiteStubGL,
   runComponentConformanceSuite
 } from '@chestnutlabs/gcode-preview-core/testing';
-import { MODEL_STUB_CONTROLS, MODEL_STUB_GL, makeStlModelSource } from '@chestnutlabs/gcode-model-renderer/testing';
+import {
+  MODEL_STUB_CONTROLS,
+  MODEL_STUB_GL,
+  makeModelRecordingGL,
+  makeStlModelSource,
+  runModelNullPropSuite
+} from '@chestnutlabs/gcode-model-renderer/testing';
 import GcodePreview from '../../../packages/gcode-preview-svelte/src/GcodePreview.svelte';
 import ModelViewer from '../../../packages/gcode-preview-svelte/src/model/ModelViewer.svelte';
 import { mountComponent } from './mount-api.mjs';
@@ -61,6 +67,47 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
       target.remove();
     });
   });
+
+  // The SDK null rule through the COMPILED <ModelViewer> (the package's own tests cannot compile .svelte).
+  runModelNullPropSuite(
+    `${label} <ModelViewer>`,
+    { describe, it, expect },
+    {
+      async mountComponent(initial) {
+        const gl = makeModelRecordingGL();
+        const target = document.body.appendChild(document.createElement('div'));
+        const handle = mountComponent(svelte, ModelViewer, {
+          target,
+          props: { createRenderer: gl.createRenderer, createControls: MODEL_STUB_CONTROLS, ...initial }
+        });
+        const viewer = () => handle.instance.viewer;
+        const stateNow = () => {
+          let value;
+          viewer().state.subscribe((st) => (value = st))();
+          return value;
+        };
+        await settle();
+        return {
+          get controls() {
+            return viewer().controls;
+          },
+          getState: stateNow,
+          onEvent: (cb) => viewer().onEvent(cb),
+          dispose: () => {
+            handle.destroy();
+            target.remove();
+          },
+          settle,
+          drawn: () => gl.drawn(),
+          snapshot: () => ({ ...gl.snapshot(), backgroundHex: gl.backgroundHex() }),
+          setProps: async (patch) => {
+            handle.setProps(patch);
+            await settle();
+          }
+        };
+      }
+    }
+  );
 
   describe(`${label}: compile every shipped .svelte`, () => {
     const components = shippedComponents();
@@ -324,6 +371,10 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
           scrub: opts.scrub,
           scrubTime: opts.scrubTime,
           layerRange: opts.layerRange,
+          progressStaleAfterMs: opts.progressStaleAfterMs ?? null,
+          progressClock: opts.progressClock ?? null,
+          plate: opts.plate,
+          retainSource: opts.retainSource,
           createWorker: () => new SuiteStubWorker(undefined, opts.ir),
           rendererOptions: {
             createRenderer: opts.createGL ?? ((canvas) => makeSuiteStubGL(canvas)),
@@ -343,7 +394,9 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
               disclosures: (e) => cb.onDisclosures?.(e.detail),
               rendererunsupported: (e) => cb.onRendererUnsupported?.(e.detail.feature, e.detail.message),
               error: (e) => cb.onError?.(e.detail),
-              parseerror: (e) => cb.onParseError?.(e.detail)
+              parseerror: (e) => cb.onParseError?.(e.detail),
+              renderstats: (e) => cb.onRenderStats?.(e.detail),
+              mappedprogress: (e) => cb.onMappedProgress?.(e.detail)
             }
           }
         });
@@ -362,8 +415,14 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
             current = { ...current, parseOptions };
             handle.setProps({ props: current });
           },
+          setPlate: (plate) => {
+            current = { ...current, plate };
+            handle.setProps({ props: current });
+          },
           firstChunkDrawCount: () => preview.raw.renderer().chunkMeshes[0].geometry.drawRange.count,
           controls: () => preview.controls,
+          observeProgress: (obs) => preview.observeProgress(obs),
+          tickProgress: (nowMs) => preview.tickProgress(nowMs),
           settle,
           unmount: () => {
             handle.destroy();
@@ -404,6 +463,44 @@ export function registerCompat({ describe, it, expect, svelte, compiler, expecte
       expect(ready).toBe(2);
       await set(new Uint8Array(1_000));
       expect(ready).toBe(3);
+      handle.destroy();
+      target.remove();
+    });
+  });
+
+  // #613: the `plate` prop. A new source and a new plate in ONE update parse once, with the new plate; a plate
+  // with no source parses nothing; null leaves the plate to parseOptions; 0 is a plate.
+  describe(`${label}: GcodePreview plate`, () => {
+    it('parses once per source+plate update, re-parses the retained source on a plate change alone', async () => {
+      const target = document.body.appendChild(document.createElement('div'));
+      const base = {
+        quality: 'lines',
+        retainSource: 'copy',
+        createWorker: () => new SuiteStubWorker(),
+        rendererOptions: { createRenderer: (c) => makeSuiteStubGL(c), scheduleFrame: (f) => f(), chunksPerTick: 8 }
+      };
+      const handle = mountComponent(svelte, PreviewHost, { target, props: { props: base, handlers: {} } });
+      SuiteStubWorker.plates.length = 0;
+      const set = async (extra) => {
+        handle.setProps({ props: { ...base, ...extra } });
+        svelte.flushSync?.();
+        await settle();
+      };
+      await set({ plate: 3 }); // no source yet: nothing to parse
+      expect(SuiteStubWorker.plates.length).toBe(0);
+      await set({ plate: 1, source: new Uint8Array(1_000) });
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1]');
+      await set({ plate: 2, source: new Uint8Array(1_000) }); // one update: one parse, the new plate
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2]');
+      const source = new Uint8Array(1_000);
+      await set({ plate: 2, source });
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2,2]');
+      await set({ plate: 0, source }); // plate alone, source unchanged: the retained copy is re-parsed
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2,2,0]');
+      await set({ plate: 0, source }); // unchanged
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2,2,0]');
+      await set({ plate: null, source }); // null: no change
+      expect(JSON.stringify(SuiteStubWorker.plates)).toBe('[1,2,2,0]');
       handle.destroy();
       target.remove();
     });

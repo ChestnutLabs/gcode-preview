@@ -9,6 +9,7 @@ const PROPS = [
   'background',
   'interactionQuality',
   'cameraMode',
+  'autoFrameOnResize',
   'renderScope',
   'limits',
   'filamentPalette',

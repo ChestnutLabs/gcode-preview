@@ -212,8 +212,9 @@ source-model `<ModelViewer>` from the package's **`/model`** subpath (the Prepar
   input, progressive previews for large files, resource limits, and cancellation.
 - **Parallel geometry build** — a geometry worker pool builds extrusion tubes off the main thread
   (byte-identical to serial), bounded by a memory budget and degrading gracefully (pool → serial →
-  lines) with every step disclosed. Big plates stay responsive. On esbuild or plain Rollup, `renderStill`
-  takes `createInlineGeometryWorker` (`@chestnutlabs/gcode-renderer-three/inline-worker`) to keep it parallel.
+  lines) with every step disclosed. Big plates stay responsive. On esbuild or plain Rollup, pass
+  `createInlineGeometryWorker` (`@chestnutlabs/gcode-renderer-three/inline-worker`) as `createGeometryWorker` to keep
+  it parallel: in the components' `rendererOptions`, or to `renderStill`.
 - **Preparation is staged, the reveal is clean** — a `stage` event walks
   `parsing → classifying → building-geometry → preparing-gpu → ready` with a real build percentage,
   and `progressivePreview: 'hold'` suppresses the half-built scene so the model appears in one clean
@@ -285,7 +286,9 @@ and Prepare") and the [model-renderer README](packages/gcode-model-renderer/READ
 objects. Parse or render **one plate at a time** (`parseOptions.plate`), and a **render scope**
 (`{ plateId }`, `{ objectIds }`, or an instance filter) narrows a still or the viewer to exactly the
 plate or objects you want — a single plate's thumbnail, or one part isolated from the rest — with a
-stable cache key per scope.
+stable cache key per scope. In the toolpath viewer, `controls.selectPlate(n)` switches the plate of a
+`.gcode.3mf` without sending the file again, and each plate in `state.plates.list` carries the slicer's
+`number` and the user's `displayName` for a picker label ([adapters guide](docs/manual/adapters.md)).
 
 ## Quick start
 
@@ -360,7 +363,7 @@ Ships as raw `.svelte` (your bundler's Svelte plugin compiles it). Lower level:
 <gcode-preview quality="tubes" style="display:block;height:70vh"></gcode-preview>
 <script type="module">
   const el = document.querySelector('gcode-preview');
-  el.source = await (await fetch('/model.gcode')).arrayBuffer();  // Uint8Array | ArrayBuffer | File
+  el.source = await (await fetch('/model.gcode')).arrayBuffer();  // Uint8Array | ArrayBuffer | Blob | File
 </script>
 ```
 See [`@chestnutlabs/gcode-preview-element`](packages/gcode-preview-element/README.md) for the full
@@ -483,7 +486,7 @@ row inspects the *toolpath*, the bottom row presents the *source model* (see
 
 Design rationale, boundaries, and the accepted architecture live in
 [`docs/design/`](docs/design/README.md); the [docs index](docs/README.md) maps the whole set. Fourteen
-packages publish to npm in lockstep (currently **v0.25.0**) with npm provenance.
+packages publish to npm in lockstep (currently **v0.26.0**) with npm provenance.
 
 ## Development
 

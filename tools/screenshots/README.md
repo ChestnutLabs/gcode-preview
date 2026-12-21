@@ -32,6 +32,8 @@ place. Add or adjust a shot there; keep the caption/alt honest about what the im
 | `class` | `showcase` (clean, README/homepage) or `feature-proof` (controls/legends/comparisons) |
 | `file` | corpus path under `test-data/`, served by the demo (`gcodes/…`, `fixtures/…`); checked before the browser launches |
 | `quality`, `color`, `layerRange`, `camera`, `view`, `progress`, `retractions`, `travel`, `frameContent`, `bedShape`, `withBed` | render parameters (see the runner for the full set) |
+| `parseOptions` | wire parse options handed to `preview.parse(bytes, opts)` for this shot (e.g. `{ "pen": { … } }`) |
+| `distance` | multiplier on the default 3/4 camera distance; below 1 moves in on a small drawing |
 | `caption`, `alt` | documentation text — must pass the §8 "recognize the feature without the caption" test |
 
 `color` is a compact spec (`{ "mode": "feature", "fallback": [...] }`); the runner expands palettes

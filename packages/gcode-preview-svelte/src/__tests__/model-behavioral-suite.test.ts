@@ -38,7 +38,8 @@ runModelBehavioralSuite(
       const viewer = createModelViewer({
         createRenderer: gl.createRenderer,
         createControls: MODEL_STUB_CONTROLS,
-        ...(opts?.pixelRatio !== undefined ? { pixelRatio: opts.pixelRatio } : {})
+        ...(opts?.pixelRatio !== undefined ? { pixelRatio: opts.pixelRatio } : {}),
+        ...(opts?.autoFrameOnResize != null ? { autoFrameOnResize: opts.autoFrameOnResize } : {})
       });
       let action = viewer.canvas(canvas); // `use:viewer.canvas`
       const instance: ModelAdapterInstance = {
@@ -51,6 +52,7 @@ runModelBehavioralSuite(
         },
         settle,
         drawn: () => gl.drawn(),
+        resize: (w, h) => viewer.raw.viewer()!.resize(w, h),
         rebind: () => {
           action.destroy();
           action = viewer.canvas(document.createElement('canvas'));
