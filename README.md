@@ -286,7 +286,9 @@ and Prepare") and the [model-renderer README](packages/gcode-model-renderer/READ
 objects. Parse or render **one plate at a time** (`parseOptions.plate`), and a **render scope**
 (`{ plateId }`, `{ objectIds }`, or an instance filter) narrows a still or the viewer to exactly the
 plate or objects you want — a single plate's thumbnail, or one part isolated from the rest — with a
-stable cache key per scope.
+stable cache key per scope. In the toolpath viewer, `controls.selectPlate(n)` switches the plate of a
+`.gcode.3mf` without sending the file again, and each plate in `state.plates.list` carries the slicer's
+`number` and the user's `displayName` for a picker label ([adapters guide](docs/manual/adapters.md)).
 
 ## Quick start
 

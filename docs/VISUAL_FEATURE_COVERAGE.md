@@ -164,6 +164,10 @@ are now closed:
   file-wide program budget, `detectPreviewKind`, `renderStill` `encode`, in-thread parsing and the error-code contract.
   Only pen state had a picture worth adding; it is now covered (`pen-plotter-strokes`, see its row). The others are
   data contracts or build paths.
+- **v0.26.0 review.** New rows for plate switching and labels, file filament colours and the model `setSource`
+  outcome / `autoFrameOnResize` / null props. Plate labels are text the app draws, the colour rule keeps valid colours
+  unchanged, and the rest are call results and flags, so no existing image misrepresents the product and no new shot is
+  needed. A toolpath plate picker in the Feature Lab (with a shot) is the only picture worth adding (follow-up).
 - **Reproducibility / release gate:** `docs:shots` (capability renders) and `docs:shots:app` (app-UI)
   regenerate the media; the RELEASE_REVIEW Visual disposition now explicitly covers app-UI + live-demo
   parity so a future cut can't advertise a stale UI (see the release template).
@@ -251,6 +255,9 @@ are now closed:
 | Model-viewer framework adapters (`<ModelViewer>` / `/model`) | ✅ | Feature Lab + 4 showcases (Prepare) + model.html minimals + **live demos on Pages** | `app-prepare` | ✅ (table + README pairing) | homepage + gallery | adapters + 4 READMEs | covered — app-UI shot + running demos |
 | Multi-object files | ✅ | model page | — | mention | gallery | — | needs screenshot |
 | Multi-plate files + per-plate render | ✅ | Feature Lab Prepare plate selector (synthetic two-plate 3MF) | `app-prepare-plate` | ❌ | gallery | recipes | covered (single selected plate); a side-by-side comparison is still nice-to-have |
+| Toolpath plate switching and labels (`controls.selectPlate(n)`, `plate` prop, plate `number` / `displayName`, #644 #658 #663) | ✅ | ❌ (the demos list `plates.list.length`, no picker) | — | ✅ (prose + label snippet) | — | adapters | not visually meaningful: a controls call and two label strings; the picker is the app's own UI, so there is no SDK widget to show. A Feature Lab plate picker for the toolpath side would earn a shot (follow-up) |
+| File filament colours (`#rrggbb` or `undefined`, `normalizeFileColor`, #664) | ✅ | ❌ | — | ✅ | — | toolpath-core + gcode-dialects READMEs | not visually meaningful: a data rule on `metadata.filaments[].color`; the `filament` colour mode shows the same colours as before for valid input |
+| Model `setSource` outcome (`ModelLoadOutcome`, #645), `autoFrameOnResize` prop (#657), model `null` props (#638, #642) | ✅ | ❌ (Feature Lab calls `setSource` without reading the result) | — | ✅ | — | adapters | not visually meaningful: a promise result, a mount-time flag and null handling; no shot shows them |
 | Render scope / object subsets (`RenderScope`) | ✅ | Feature Lab plate selector (`{ plateId }` only) | `app-prepare-plate` | ❌ | gallery | recipes ("Show one plate of a multi-plate 3MF") | covered for `{ plateId }`; `{ objectIds }` / `{ instanceFilter }` have no demo (non-visual selectors) |
 | Instance-aware rendering ("N copies") | ✅ | ❌ | — | ❌ | — | — | needs screenshot (badge) |
 
