@@ -1,5 +1,36 @@
 # @chestnutlabs/gcode-containers
 
+## 0.26.0
+
+### Minor Changes
+
+- [#664](https://github.com/ChestnutLabs/gcode-preview/pull/664) [`d1a8c65`](https://github.com/ChestnutLabs/gcode-preview/commit/d1a8c65fade627e1af9a0319734cf9464f892ee8) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Filament colours read from a file are now always lowercase `#rrggbb` or `undefined`, and `@chestnutlabs/toolpath-core`
+  exports the rule as `normalizeFileColor(value)`.
+
+  This covers `metadata.filaments[].color`, the tool colour (`ir.tools[].color`) and `filamentColoursFromSettings()`
+  (also read by the model viewer), for Orca/Bambu G-code headers and `.gcode.3mf` `project_settings.config`. Before, the
+  string was passed on as the file wrote it (`red`, `#zzz`, `[#12345](https://github.com/ChestnutLabs/gcode-preview/issues/12345)`, an empty string), so every consumer had to
+  validate it again.
+  - Accepted, in either case and after trimming whitespace: `#rgb`, `#rrggbb` and `#rrggbbaa`, and `rrggbb` /
+    `rrggbbaa` without the `#`. The alpha is dropped, so `#FF000080` is `#ff0000`, and `#ABC` is `#aabbcc`. A bare three
+    digits is not a colour.
+  - Any other value is dropped, not thrown on. The filament keeps its slot and type, its `color` is `undefined`, and the
+    parse carries one `dialect-metadata-invalid` (G-code) or `container-metadata-invalid` (`.gcode.3mf`) warning that says
+    `filament_colour is not a hex colour (#rgb, #rrggbb or #rrggbbaa); ignored`, with a count in the G-code case.
+  - `normalizeFileColor` never throws, so a consumer can use it to clean its own palette with the same rule.
+  - What changes for your code: `metadata.filaments[].color` was the file's text (`#FF0000`, possibly `#00FF00FF`) and
+    is now lowercase six-digit hex (`#ff0000`, `#00ff00`).
+
+  Colour options you pass in (`colorMode` and its palettes) are unchanged: a bad colour there still throws a
+  `RangeError`. `metadata.raw.filament_colour` still holds the file's text as written.
+
+- [#663](https://github.com/ChestnutLabs/gcode-preview/pull/663) [`612ad5c`](https://github.com/ChestnutLabs/gcode-preview/commit/612ad5c4e0e69e47f34a8f06342197e9d988207b) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Each plate in a `.gcode.3mf` now carries the slicer's plate number and, when the user named it, its name. `PlateEntry` (containers), `PlateSummary` (toolpath-core) and so `metadata.plates.list` and the preview's `state.plates.list` gain `number?: number` (the N of `Metadata/plate_N.gcode`; leading zeros dropped; absent when the digits are not a safe integer) and `displayName?: string` (`plater_name` from `Metadata/model_settings.config`, at most 256 characters; absent when the file has none). `name` and `index` are unchanged. The config read is bounded like `project_settings.config` (`maxMetadataBytes`, the shared expansion budget); an unreadable or oversized one adds a warning and no names. A config read (this one or `project_settings.config`) is also skipped, with a `metadata-truncated` warning, when its size plus the largest plate would exceed what is left of `maxExpandedBytesTotal`, so a tight caller budget can no longer make the plate stream fail because of a cosmetic config (the settings and the names are then absent for that open). None of these fails the open or the plate read. Additive: no adapter change, every framework already exposes `state.plates`.
+
+### Patch Changes
+
+- Updated dependencies [[`d1a8c65`](https://github.com/ChestnutLabs/gcode-preview/commit/d1a8c65fade627e1af9a0319734cf9464f892ee8), [`612ad5c`](https://github.com/ChestnutLabs/gcode-preview/commit/612ad5c4e0e69e47f34a8f06342197e9d988207b), [`4a9686d`](https://github.com/ChestnutLabs/gcode-preview/commit/4a9686d7a0e167be74c29fa17da972fa62c10b4d), [`ab8d671`](https://github.com/ChestnutLabs/gcode-preview/commit/ab8d6717a00c0f241a9353f20b02cad048e28892)]:
+  - @chestnutlabs/toolpath-core@0.26.0
+
 ## 0.25.0
 
 ### Minor Changes

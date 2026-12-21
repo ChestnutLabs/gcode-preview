@@ -1,5 +1,56 @@
 # @chestnutlabs/toolpath-core
 
+## 0.26.0
+
+### Minor Changes
+
+- [#664](https://github.com/ChestnutLabs/gcode-preview/pull/664) [`d1a8c65`](https://github.com/ChestnutLabs/gcode-preview/commit/d1a8c65fade627e1af9a0319734cf9464f892ee8) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Filament colours read from a file are now always lowercase `#rrggbb` or `undefined`, and `@chestnutlabs/toolpath-core`
+  exports the rule as `normalizeFileColor(value)`.
+
+  This covers `metadata.filaments[].color`, the tool colour (`ir.tools[].color`) and `filamentColoursFromSettings()`
+  (also read by the model viewer), for Orca/Bambu G-code headers and `.gcode.3mf` `project_settings.config`. Before, the
+  string was passed on as the file wrote it (`red`, `#zzz`, `[#12345](https://github.com/ChestnutLabs/gcode-preview/issues/12345)`, an empty string), so every consumer had to
+  validate it again.
+  - Accepted, in either case and after trimming whitespace: `#rgb`, `#rrggbb` and `#rrggbbaa`, and `rrggbb` /
+    `rrggbbaa` without the `#`. The alpha is dropped, so `#FF000080` is `#ff0000`, and `#ABC` is `#aabbcc`. A bare three
+    digits is not a colour.
+  - Any other value is dropped, not thrown on. The filament keeps its slot and type, its `color` is `undefined`, and the
+    parse carries one `dialect-metadata-invalid` (G-code) or `container-metadata-invalid` (`.gcode.3mf`) warning that says
+    `filament_colour is not a hex colour (#rgb, #rrggbb or #rrggbbaa); ignored`, with a count in the G-code case.
+  - `normalizeFileColor` never throws, so a consumer can use it to clean its own palette with the same rule.
+  - What changes for your code: `metadata.filaments[].color` was the file's text (`#FF0000`, possibly `#00FF00FF`) and
+    is now lowercase six-digit hex (`#ff0000`, `#00ff00`).
+
+  Colour options you pass in (`colorMode` and its palettes) are unchanged: a bad colour there still throws a
+  `RangeError`. `metadata.raw.filament_colour` still holds the file's text as written.
+
+- [#663](https://github.com/ChestnutLabs/gcode-preview/pull/663) [`612ad5c`](https://github.com/ChestnutLabs/gcode-preview/commit/612ad5c4e0e69e47f34a8f06342197e9d988207b) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Each plate in a `.gcode.3mf` now carries the slicer's plate number and, when the user named it, its name. `PlateEntry` (containers), `PlateSummary` (toolpath-core) and so `metadata.plates.list` and the preview's `state.plates.list` gain `number?: number` (the N of `Metadata/plate_N.gcode`; leading zeros dropped; absent when the digits are not a safe integer) and `displayName?: string` (`plater_name` from `Metadata/model_settings.config`, at most 256 characters; absent when the file has none). `name` and `index` are unchanged. The config read is bounded like `project_settings.config` (`maxMetadataBytes`, the shared expansion budget); an unreadable or oversized one adds a warning and no names. A config read (this one or `project_settings.config`) is also skipped, with a `metadata-truncated` warning, when its size plus the largest plate would exceed what is left of `maxExpandedBytesTotal`, so a tight caller budget can no longer make the plate stream fail because of a cosmetic config (the settings and the names are then absent for that open). None of these fails the open or the plate read. Additive: no adapter change, every framework already exposes `state.plates`.
+
+- [#644](https://github.com/ChestnutLabs/gcode-preview/pull/644) [`4a9686d`](https://github.com/ChestnutLabs/gcode-preview/commit/4a9686d7a0e167be74c29fa17da972fa62c10b4d) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Switch the plate of a multi-plate `.gcode.3mf` without sending the file again.
+
+  ```ts
+  await controls.selectPlate(2); // Promise<ParseOutcome>: parse(retainedSource, { ...lastOptions, plate: 2 })
+  state.plates; // { list: [{ index, name }, …], parsed: 2 }, or null for a file without plates
+  ```
+
+  `selectPlate(n)` re-parses the source the preview kept, with the options of the last parse. It costs one plate parse
+  and uses the same last-wins path as `parse()`: a newer call supersedes an older one (`{ ok: false, cancelled: true }`).
+  A bad index (not a whole number >= 0) throws `RangeError`.
+
+  A `File` is kept automatically, at no memory cost. Bytes (`Uint8Array` / `ArrayBuffer`) are handed to the worker, so the
+  preview keeps one only when you opt in with the controller option `retainSource: 'copy'`. Without it, `selectPlate`
+  resolves `{ ok: false, error: { code: 'E_NO_RETAINED_SOURCE' } }` and nothing changes. The new code is a `fault` in
+  `@chestnutlabs/toolpath-core` (`ERROR_CODES` grows from 64 to 65).
+
+  Every adapter gets a reactive `plate` (prop, or attribute on `<gcode-preview>`): set with `source` it is the plate that
+  parse loads, changed later it calls `selectPlate`, unchanged it does nothing. Each also takes `retainSource`
+  (`retain-source="copy"` on the element, read once at creation). `GcodePreviewState` gains `plates`, and
+  `@chestnutlabs/gcode-preview-core/testing` adds `selectPlate` and `plates` to `REQUIRED_CONTROLS` / `REQUIRED_STATE_KEYS`,
+  a `setPlate` seam on the component conformance harness, and `SuiteStubWorker.plates`. A `Blob` is not a supported source
+  type; use a `File`.
+
+- [#640](https://github.com/ChestnutLabs/gcode-preview/pull/640) [`ab8d671`](https://github.com/ChestnutLabs/gcode-preview/commit/ab8d6717a00c0f241a9353f20b02cad048e28892) Thanks [@sobechestnut-dev](https://github.com/sobechestnut-dev)! - Parse warnings can carry `params`: the numbers and names in their message, so you can write your own (for example, translated) text without parsing the English `message`. Five codes have them: `canned-cycle-repeat-limit` (`l`, `limit`, `left`, `repeats`), `unsupported-command` (`command`), `pen-state-conflict` (`trigger`), `line-too-long` (`length`, `limit`) and `layers-partially-inferred` (`paths`). `WARNING_PARAM_KEYS` in `@chestnutlabs/toolpath-core` lists them. A code that repeats is still reported once: `params` describe its first occurrence, as `message` and `srcByte` already do. `params` is a new optional field, and warnings without it are unchanged. Code that deep-compares whole warning objects will see the extra key on these five codes.
+
 ## 0.25.0
 
 ### Minor Changes

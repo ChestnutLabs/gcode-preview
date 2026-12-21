@@ -286,7 +286,9 @@ and Prepare") and the [model-renderer README](packages/gcode-model-renderer/READ
 objects. Parse or render **one plate at a time** (`parseOptions.plate`), and a **render scope**
 (`{ plateId }`, `{ objectIds }`, or an instance filter) narrows a still or the viewer to exactly the
 plate or objects you want — a single plate's thumbnail, or one part isolated from the rest — with a
-stable cache key per scope.
+stable cache key per scope. In the toolpath viewer, `controls.selectPlate(n)` switches the plate of a
+`.gcode.3mf` without sending the file again, and each plate in `state.plates.list` carries the slicer's
+`number` and the user's `displayName` for a picker label ([adapters guide](docs/manual/adapters.md)).
 
 ## Quick start
 
@@ -484,7 +486,7 @@ row inspects the *toolpath*, the bottom row presents the *source model* (see
 
 Design rationale, boundaries, and the accepted architecture live in
 [`docs/design/`](docs/design/README.md); the [docs index](docs/README.md) maps the whole set. Fourteen
-packages publish to npm in lockstep (currently **v0.25.0**) with npm provenance.
+packages publish to npm in lockstep (currently **v0.26.0**) with npm provenance.
 
 ## Development
 
